@@ -59,7 +59,8 @@ class PreflightWorkflowConfig:
 class ReleaseWorkflowConfig:
     """
     Manually triggered workflow which runs `doit release --github`, written to
-    `pyprojkit-release.yml`. Requires `ToolsConfig.release`.
+    `pyprojkit-release.yml`. Requires `ToolsConfig.release`, and to publish, the
+    workflow to be a trusted publisher of the project on PyPI.
     """
 
     env: Mapping[str, str] = field(default_factory=dict)

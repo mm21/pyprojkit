@@ -26,6 +26,7 @@ Development workflow toolkit for Python projects
   - [doit tasks](#doit-tasks)
   - [Releases](#releases)
   - [GitHub integration](#github-integration)
+    - [Initial repo setup](#initial-repo-setup)
   - [nox sessions](#nox-sessions)
   - [Sphinx extension](#sphinx-extension)
   - [Path conventions](#path-conventions)
@@ -359,6 +360,8 @@ A failure before the push undoes the commit and tag. After it, the release can b
 
 Without `--github`, nothing depends on GitHub: contributors are credited by the names in commits, and notes are written to `__out__/release/`. With it, they're credited by GitHub username, or by name if they have no matching account, which requires the [GitHub CLI](https://cli.github.com) to be logged in.
 
+To publish from the generated GitHub release workflow, the project must first be configured on PyPI to accept releases from it; see "Initial repo setup" under [GitHub integration](#github-integration).
+
 ## GitHub integration
 
 Set `ProjectConfig.github` to generate workflows in `.github/workflows` upon sync. Each is opt-in, and they require `workflow_tool="uv"` and `doit`:
@@ -399,11 +402,67 @@ gh workflow run pyprojkit-release.yml -f resume=v0.9.2
 gh workflow run pyprojkit-docs.yml -f ref=v0.9.2
 ```
 
-One-time setup per repository:
+### Initial repo setup
 
-- For releases, add `pyprojkit-release.yml` as a [trusted publisher](https://docs.pypi.org/trusted-publishers/) of the project on PyPI
-- For docs, set the source to "GitHub Actions" in the repository's Pages settings
-- If the release branch is protected, allow the workflow to push to it
+Some features need one-time setup of the repository, using the [GitHub CLI](https://cli.github.com) as an admin of it. The generated agent skill lists the steps which apply to your configuration.
+
+| Step | Needed with |
+| --- | --- |
+| [Only allow squash merging](#only-allow-squash-merging) (recommended) | `ToolsConfig.release` |
+| [Protect the default branch](#protect-the-default-branch) (recommended) | `ProjectConfig.github` |
+| [Enable GitHub Pages](#enable-github-pages) | `GitHubConfig.docs_workflow` |
+| [Add a trusted publisher on PyPI](#add-a-trusted-publisher-on-pypi) | `GitHubConfig.release_workflow` and `ToolsConfig.publish` |
+
+Run the commands from a clone of the repository: `gh` fills in `{owner}` and `{repo}`.
+
+#### Only allow squash merging
+
+Each pull request then becomes a single commit whose message is the pull request's title, so the title determines the version bump and the entry in the release notes. With merge commits, these are based on the individual commits instead, and the pull request's title is ignored.
+
+```bash
+gh api -X PATCH "repos/{owner}/{repo}" \
+  -F allow_squash_merge=true \
+  -F allow_merge_commit=false \
+  -F allow_rebase_merge=false \
+  -f squash_merge_commit_title=PR_TITLE \
+  -f squash_merge_commit_message=PR_BODY
+```
+
+#### Protect the default branch
+
+This disallows deleting the branch, force pushing to it, and pushing or merging merge commits to it:
+
+```bash
+gh api -X POST "repos/{owner}/{repo}/rulesets" \
+  -f name='Protect default branch' \
+  -f target=branch \
+  -f enforcement=active \
+  -f 'conditions[ref_name][include][]=~DEFAULT_BRANCH' \
+  -F 'conditions[ref_name][exclude][]' \
+  -f 'rules[][type]=deletion' \
+  -f 'rules[][type]=non_fast_forward' \
+  -f 'rules[][type]=required_linear_history'
+```
+
+Commits can still be pushed directly, as done by the release workflow. Requiring pull requests or status checks would block it, unless it's allowed to bypass them. Private repositories need a paid GitHub plan for this.
+
+#### Enable GitHub Pages
+
+This sets the source of GitHub Pages to GitHub Actions, as needed by the docs workflow:
+
+```bash
+gh api -X POST "repos/{owner}/{repo}/pages" -f build_type=workflow
+```
+
+If Pages is already enabled, use `-X PUT` instead to change its source.
+
+#### Add a trusted publisher on PyPI
+
+The release workflow has no PyPI token; instead, PyPI must be configured to accept releases from it, as a [trusted publisher](https://docs.pypi.org/trusted-publishers/). This can only be done on PyPI's website: in the project's publishing settings, or for a project which isn't on PyPI yet, as a pending publisher in [your account's publishing settings](https://pypi.org/manage/account/publishing/). Choose GitHub and enter:
+
+- Owner and repository name: those in `GitHubConfig.repo`
+- Workflow name: `pyprojkit-release.yml`
+- Environment name: leave blank
 
 ## nox sessions
 
