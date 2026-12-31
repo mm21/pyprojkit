@@ -167,7 +167,7 @@ def test_release(repo: Repo):
     repo.release()
     assert _get_version(repo.root) == "0.2.0"
     assert (repo.root / "__out__/release/v0.2.0.md").read_text() == (
-        "## Bug fixes\n\n- **Breaking:** Break thing (Some Dev)\n"
+        "## Fixes\n\n- **Breaking:** Break thing (Some Dev)\n"
     )
 
 
