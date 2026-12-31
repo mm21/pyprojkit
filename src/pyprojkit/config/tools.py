@@ -38,6 +38,10 @@ __all__ = [
 
 @dataclass(kw_only=True)
 class AutoflakeConfig(BaseFormatterConfig):
+    """
+    Configuration for autoflake, which removes unused imports and variables.
+    """
+
     table_path: ClassVar[str] = "tool.autoflake"
 
     in_place: bool | None = None
@@ -64,6 +68,10 @@ class AutoflakeConfig(BaseFormatterConfig):
 
 @dataclass(kw_only=True)
 class IsortConfig(BaseFormatterConfig):
+    """
+    Configuration for isort, which sorts imports.
+    """
+
     table_path: ClassVar[str] = "tool.isort"
 
     profile: str | None = None
@@ -79,6 +87,12 @@ class IsortConfig(BaseFormatterConfig):
 
 @dataclass(kw_only=True)
 class BlackConfig(BaseFormatterConfig):
+    """
+    Configuration for black, which formats code.
+
+    `target-version` is set from the project's pinned Python versions, if any.
+    """
+
     table_path: ClassVar[str] = "tool.black"
 
     quiet: bool | None = None
@@ -99,6 +113,10 @@ class BlackConfig(BaseFormatterConfig):
 
 @dataclass(kw_only=True)
 class DocfmtConfig(BaseFormatterConfig):
+    """
+    Configuration for docfmt, which formats docstrings.
+    """
+
     table_path: ClassVar[str] = "tool.docfmt"
 
     # docfmt returns 0 when it writes changes in-place; 1 means "would change"
@@ -125,6 +143,11 @@ class DocfmtConfig(BaseFormatterConfig):
 
 @dataclass(kw_only=True)
 class TomlSortConfig(BaseFormatterConfig):
+    """
+    Configuration for toml-sort, which sorts and formats TOML files. Also used to
+    normalize `pyproject.toml` upon sync.
+    """
+
     table_path: ClassVar[str] = "tool.tomlsort"
 
     sort_first: tuple[str, ...] | None = None
@@ -151,6 +174,12 @@ class TomlSortConfig(BaseFormatterConfig):
 
 @dataclass(kw_only=True)
 class PytestConfig(BaseToolConfig):
+    """
+    Configuration for pytest, which runs tests.
+
+    `testpaths` is set from `ProjectConfig.test_paths`.
+    """
+
     table_path: ClassVar[str] = "tool.pytest.ini_options"
 
     addopts: str | None = None
@@ -169,6 +198,10 @@ class PytestConfig(BaseToolConfig):
 
 @dataclass(kw_only=True)
 class CoverageRunConfig(BaseToolConfig):
+    """
+    Configuration for how coverage.py collects coverage data.
+    """
+
     table_path: ClassVar[str] = "tool.coverage.run"
 
     data_file: str | None = None
@@ -180,6 +213,10 @@ class CoverageRunConfig(BaseToolConfig):
 
 @dataclass(kw_only=True)
 class CoverageReportConfig(BaseToolConfig):
+    """
+    Configuration for how coverage.py reports coverage.
+    """
+
     table_path: ClassVar[str] = "tool.coverage.report"
 
     exclude_lines: tuple[str, ...] | None = None
@@ -198,6 +235,10 @@ class CoverageReportConfig(BaseToolConfig):
 
 @dataclass(kw_only=True)
 class DoitConfig(BaseToolConfig):
+    """
+    Configuration for doit, which runs the tasks created by `TaskFactory`.
+    """
+
     table_path: ClassVar[str] = "tool.doit"
 
     dep_file: str | None = None
@@ -210,6 +251,10 @@ class DoitConfig(BaseToolConfig):
 
 @dataclass(kw_only=True)
 class NoxConfig(BaseToolConfig):
+    """
+    Configuration for nox, which runs the sessions created by `NoxFactory`.
+    """
+
     table_path: ClassVar[str] = "tool.nox"
 
     default_venv_backend: str | None = None
@@ -222,6 +267,12 @@ class NoxConfig(BaseToolConfig):
 
 @dataclass(kw_only=True)
 class MypyConfig(BaseToolConfig):
+    """
+    Configuration for mypy, which checks types.
+
+    `python_version` is set to the project's lowest pinned Python version, if any.
+    """
+
     table_path: ClassVar[str] = "tool.mypy"
 
     check_untyped_defs: bool | None = None
@@ -240,6 +291,12 @@ class MypyConfig(BaseToolConfig):
 
 @dataclass(kw_only=True)
 class PyrightConfig(BaseToolConfig):
+    """
+    Configuration for pyright, which checks types.
+
+    `pythonVersion` is set to the project's lowest pinned Python version, if any.
+    """
+
     table_path: ClassVar[str] = "tool.pyright"
 
     @classmethod

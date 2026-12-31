@@ -3,3 +3,4 @@ __cache__
 __out__
 .pytest_cache
 .venv
+doc/api

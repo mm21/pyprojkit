@@ -1,9 +1,15 @@
+from dataclasses import replace
+
 from pyprojkit import (
+    DocConfig,
+    DocsWorkflowConfig,
     GitHubConfig,
+    MkinitConfig,
     ProjectConfig,
     PythonVersions,
     ReleaseWorkflowConfig,
     RequiresPython,
+    SphinxConfig,
     TestWorkflowConfig,
     create_recommended_tools,
 )
@@ -12,7 +18,13 @@ config = ProjectConfig(
     packages="pyprojkit",
     requires_python=RequiresPython((3, 12)),
     pinned_python=PythonVersions(3, (12, 14)),
-    tools=create_recommended_tools(),
+    tools=replace(
+        create_recommended_tools(),
+        doc=DocConfig(
+            mkinit=MkinitConfig.create_recommended(),
+            sphinx=SphinxConfig.create_recommended(),
+        ),
+    ),
     typed=True,
     python_version_file=True,
     uv_build_backend=True,
@@ -20,6 +32,7 @@ config = ProjectConfig(
         repo="mm21/pyprojkit",
         test_workflow=TestWorkflowConfig(),
         release_workflow=ReleaseWorkflowConfig(),
+        docs_workflow=DocsWorkflowConfig(),
         readme_badges=True,
     ),
 )

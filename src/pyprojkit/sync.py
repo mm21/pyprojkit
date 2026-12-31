@@ -397,6 +397,11 @@ def _iter_workflow_files(
             yield path, workflows.get(name)
 
 
+# TODO: find a better way of sharing content between the README and docs. Pages in
+# doc/guide currently include sections of the README by heading, using start-after and
+# end-before, which is hacky and tedious to maintain. Instead, the docs pages should be
+# the source, with sync inserting their content in the README (e.g. between markers, as
+# for badges).
 def _render_readme(config: ProjectConfig, root: Path) -> tuple[Path, str, str] | None:
     """
     Get `(path, current_content, desired_content)` for the README, if it has managed
