@@ -29,3 +29,39 @@ After changing Python code, run the following in order and resolve any failures 
 4. `uv run doit test`: runs the test suite with coverage. Add or update tests under `test/` for any changed behavior.
 
 For changes which may behave differently across Python versions, also run `uv run nox` to test against every pinned version.
+
+## GitHub workflows
+
+Generated in `.github/workflows` from `ProjectConfig.github`; don't edit them by hand. Settings without a dedicated option can be set via `overrides`.
+
+- `pyprojkit-test.yml`: runs `uv run doit preflight --check` upon push to `main` and for pull requests. Run the same command locally to reproduce a failure, or without `--check` to fix files in place. It also fails if committed badges are out of date: run `uv run doit badges` after changing tests or coverage.
+- `pyprojkit-release.yml`: makes a release; see below.
+
+## Releases
+
+Only make a release when the user explicitly asks for one: published versions can't be reused. Never bump the version in `pyproject.toml`, create release tags, or publish by hand.
+
+The version and release notes are derived from commits since the last `v<major>.<minor>.<patch>` tag, so write commit messages as [Conventional Commits](https://www.conventionalcommits.org), e.g. `feat(cli): add command`, with `!` after the type for breaking changes:
+
+| Commits | 0.x | 1.0 and later |
+| --- | --- | --- |
+| Breaking change | minor | major |
+| `feat` | patch | minor |
+| `fix`, `refactor`, `perf`, `build`, other | patch | patch |
+| Only `chore`, `ci`, `docs`, `style`, `test` | no release | no release |
+
+To release from `main`, which must be clean and pushed:
+
+```bash
+uv run doit release --github --dry-run  # show version and notes
+gh workflow run pyprojkit-release.yml  # release
+gh workflow run pyprojkit-release.yml -f bump=minor  # choose major, minor or patch
+gh workflow run pyprojkit-release.yml -f resume=v1.2.3  # finish a release
+gh run watch  # follow progress
+```
+
+To release locally instead, run `uv run doit release --github`, with `--bump` or `--resume` as needed.
+
+- Show the user the dry run's version and notes before releasing.
+- `doit preflight --check` must pass, and is run as part of the release.
+- If a release fails after its tag is pushed, resume it rather than making a new one or deleting the tag. Steps already done are skipped. While the release commit is the latest on the branch, rerunning without any options also resumes it.

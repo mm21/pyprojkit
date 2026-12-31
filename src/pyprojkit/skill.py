@@ -4,11 +4,18 @@ Generation of the `pyprojkit-python` agent skill, in the
 
 The skill tells agents about the project's workflow: when doit is enabled, each enabled
 task (init, format, analysis, test) becomes a step to run before finishing a task, so
-the skill always matches the tools actually configured.
+the skill always matches the tools actually configured. Likewise, it describes how to
+make releases and the generated GitHub workflows if they're configured.
 """
 
 from __future__ import annotations
 
+from ._workflows import (
+    DOCS_WORKFLOW,
+    RELEASE_WORKFLOW,
+    TEST_WORKFLOW,
+    WORKFLOWS_DIR,
+)
 from .config.project import ProjectConfig
 
 __all__ = [
@@ -41,6 +48,12 @@ def render_skill(config: ProjectConfig) -> str:
 
     if workflow := _render_workflow(config):
         sections.append(workflow)
+
+    if github := _render_github(config):
+        sections.append(github)
+
+    if releases := _render_releases(config):
+        sections.append(releases)
 
     return "\n\n".join(sections) + "\n"
 
@@ -145,6 +158,12 @@ def _render_workflow(config: ProjectConfig) -> str | None:
         steps.append(
             f"`{_cmd(config, 'doit test')}`: runs the test suite with coverage. Add or update "
             f"tests{test_dir} for any changed behavior."
+            + (
+                f" Fails if total coverage is below {threshold:g}%; cover the code "
+                "rather than lowering the threshold or excluding lines."
+                if (threshold := test.coverage_report.fail_under) is not None
+                else ""
+            )
         )
 
     run_nox = bool(tools.nox and tools.test)
@@ -169,6 +188,118 @@ def _render_workflow(config: ProjectConfig) -> str | None:
             f"{'also ' if steps else ''}run `{_cmd(config, 'nox')}` to test against every pinned version."
         )
 
+    return "\n".join(lines)
+
+
+def _render_github(config: ProjectConfig) -> str | None:
+    github = config.github
+    if github is None:
+        return None
+
+    lines: list[str] = []
+    if test := github.test_workflow:
+        branches = ", ".join(f"`{branch}`" for branch in test.branches)
+        prs = " and for pull requests" if test.pull_request else ""
+        badges = (
+            f" It also fails if committed badges are out of date: run "
+            f"`{_cmd(config, 'doit badges')}` after changing tests or coverage."
+            if config.tools.test
+            else ""
+        )
+        lines.append(
+            f"- `{TEST_WORKFLOW}`: runs `{_cmd(config, 'doit preflight --check')}` upon "
+            f"push to {branches}{prs}. Run the same command locally to reproduce a "
+            f"failure, or without `--check` to fix files in place.{badges}"
+        )
+    if github.release_workflow:
+        lines.append(f"- `{RELEASE_WORKFLOW}`: makes a release; see below.")
+    if github.docs_workflow:
+        lines.append(
+            f"- `{DOCS_WORKFLOW}`: builds docs and deploys them to GitHub Pages. "
+            "Triggered by releases; to redeploy without one, run "
+            f"`gh workflow run {DOCS_WORKFLOW} -f ref=<tag>`."
+        )
+    if not lines:
+        return None
+
+    return "\n".join(
+        [
+            "## GitHub workflows",
+            "",
+            f"Generated in `{WORKFLOWS_DIR}` from `ProjectConfig.github`; don't edit "
+            "them by hand. Settings without a dedicated option can be set via "
+            "`overrides`.",
+            "",
+            *lines,
+        ]
+    )
+
+
+def _render_releases(config: ProjectConfig) -> str | None:
+    tools = config.tools
+    if not (tools.doit and tools.release):
+        return None
+
+    github = config.github
+    release_cmd = _cmd(config, "doit release")
+    flag = " --github" if github else ""
+
+    lines = [
+        "## Releases",
+        "",
+        "Only make a release when the user explicitly asks for one: published versions "
+        "can't be reused. Never bump the version in `pyproject.toml`, create release "
+        "tags, or publish by hand.",
+        "",
+        "The version and release notes are derived from commits since the last "
+        "`v<major>.<minor>.<patch>` tag, so write commit messages as [Conventional "
+        "Commits](https://www.conventionalcommits.org), e.g. `feat(cli): add command`, "
+        "with `!` after the type for breaking changes:",
+        "",
+        "| Commits | 0.x | 1.0 and later |",
+        "| --- | --- | --- |",
+        "| Breaking change | minor | major |",
+        "| `feat` | patch | minor |",
+        "| `fix`, `refactor`, `perf`, `build`, other | patch | patch |",
+        "| Only `chore`, `ci`, `docs`, `style`, `test` | no release | no release |",
+        "",
+        f"To release from `{tools.release.branch}`, which must be clean and pushed:",
+        "",
+    ]
+
+    if github and github.release_workflow:
+        run_cmd = f"gh workflow run {RELEASE_WORKFLOW}"
+        lines += [
+            "```bash",
+            f"{release_cmd}{flag} --dry-run  # show version and notes",
+            f"{run_cmd}  # release",
+            f"{run_cmd} -f bump=minor  # choose major, minor or patch",
+            f"{run_cmd} -f resume=v1.2.3  # finish a release",
+            "gh run watch  # follow progress",
+            "```",
+            "",
+            f"To release locally instead, run `{release_cmd}{flag}`, with `--bump` or "
+            "`--resume` as needed.",
+        ]
+    else:
+        lines += [
+            "```bash",
+            f"{release_cmd}{flag} --dry-run  # show version and notes",
+            f"{release_cmd}{flag}  # release, after asking for confirmation",
+            f"{release_cmd}{flag} --bump minor  # choose major, minor or patch",
+            f"{release_cmd}{flag} --resume v1.2.3  # finish a release",
+            "```",
+        ]
+
+    lines += [
+        "",
+        "- Show the user the dry run's version and notes before releasing.",
+        "- `doit preflight --check` must pass, and is run as part of the release.",
+        "- If a release fails after its tag is pushed, resume it rather than making a "
+        "new one or deleting the tag. Steps already done are skipped. While the "
+        "release commit is the latest on the branch, rerunning without any options "
+        "also resumes it.",
+    ]
     return "\n".join(lines)
 
 

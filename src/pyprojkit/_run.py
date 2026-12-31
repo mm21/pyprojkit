@@ -13,18 +13,26 @@ def run(cmd: list[str], expect_rc: int | set[int] = 0):
     """
     Run command, exiting if the return code is not among the expected ones.
 
-    The current interpreter's bin directory is prepended to `PATH` so tools from the
-    active environment are found even if it isn't activated.
+    See `get_env()` for the environment used.
     """
     expect_rcs = expect_rc if isinstance(expect_rc, set) else {expect_rc}
+    print(f"=== Running: {cmd}")
+    rc = subprocess.call(cmd, env=get_env())
+    if rc not in expect_rcs:
+        sys.exit(f"{cmd[0]} failed: rc={rc}, cmd={cmd}")
+
+
+def get_env() -> dict[str, str]:
+    """
+    Get the environment for running commands: the current interpreter's bin directory is
+    prepended to `PATH` so tools from the active environment are found even if it isn't
+    activated.
+    """
     env = os.environ.copy()
     env["PATH"] = os.pathsep.join(
         [str(Path(sys.executable).parent), env.get("PATH", "")]
     )
-    print(f"=== Running: {cmd}")
-    rc = subprocess.call(cmd, env=env)
-    if rc not in expect_rcs:
-        sys.exit(f"{cmd[0]} failed: rc={rc}, cmd={cmd}")
+    return env
 
 
 def cleanup_dir(output_dir: Path | str):

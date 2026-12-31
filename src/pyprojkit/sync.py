@@ -30,6 +30,8 @@ comments are reserved: don't put them on your own fields.)
 - The generated `pyprojkit-python` agent skill under
   `<skills_dir>/pyprojkit-python/SKILL.md`, overwritten on every sync and removed when
   dropped from the configuration
+- Generated `pyprojkit-*.yml` GitHub workflows, handled likewise, and the badge between
+  the `pyprojkit-badges` markers in `README.md`, if enabled
 
 On every non-check sync, the lock file is refreshed via the configured workflow tool
 (`uv lock` or `poetry lock`), so manual edits to `pyproject.toml` are picked up too.
@@ -58,6 +60,12 @@ from tomlkit import TOMLDocument
 from tomlkit.items import AoT, Null, Table
 
 from ._run import run
+from ._workflows import (
+    WORKFLOW_NAMES,
+    WORKFLOWS_DIR,
+    render_readme,
+    render_workflows,
+)
 from .config.base import BaseToolConfig, ConfigError
 from .config.project import ProjectConfig, SkillConfig
 from .config.tools import TomlSortConfig
@@ -165,6 +173,9 @@ def sync(
 
     old = path.read_text()
     new = render(config, old)
+    # rendered up front, so nothing is written if the markers are missing
+    readme = _render_readme(config, root_path)
+
     if old != new:
         if check:
             _print_diff("pyproject.toml", old, new)
@@ -190,11 +201,24 @@ def sync(
             else:
                 version_path.write_text(version)
 
-    for skill_path, desired in _iter_skill_files(config, root_path):
-        current = skill_path.read_text() if skill_path.is_file() else None
+    if readme is not None:
+        readme_path, old_readme, new_readme = readme
+        if old_readme != new_readme:
+            if check:
+                _print_diff(readme_path.name, old_readme, new_readme)
+                in_sync = False
+            else:
+                readme_path.write_text(new_readme)
+
+    generated_files = [
+        *_iter_skill_files(config, root_path),
+        *_iter_workflow_files(config, root_path, new),
+    ]
+    for file_path, desired in generated_files:
+        current = file_path.read_text() if file_path.is_file() else None
         if current == desired:
             continue
-        rel = skill_path.relative_to(root_path)
+        rel = file_path.relative_to(root_path)
         if check:
             if desired is None:
                 print(f"would remove {rel}")
@@ -202,19 +226,19 @@ def sync(
                 _print_diff(str(rel), current or "", desired)
             in_sync = False
         elif desired is None:
-            skill_path.unlink()
-            _prune_dirs(skill_path.parent, stop=root_path)
+            file_path.unlink()
+            _prune_dirs(file_path.parent, stop=root_path)
         else:
-            skill_path.parent.mkdir(parents=True, exist_ok=True)
-            skill_path.write_text(desired)
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(desired)
 
     if not check:
-        _lock(config, root_path)
+        refresh_lock(config, root_path)
 
     return in_sync if check else True
 
 
-def _lock(config: ProjectConfig, root: Path):
+def refresh_lock(config: ProjectConfig, root: Path):
     """
     Refresh the lock file using the configured workflow tool, if any.
     """
@@ -356,6 +380,36 @@ def _iter_skill_files(
     default = _skill_path(root, SkillConfig().skills_dir)
     if default != desired and default.is_file():
         yield default, None
+
+
+def _iter_workflow_files(
+    config: ProjectConfig, root: Path, pyproject: str
+) -> Iterator[tuple[Path, str | None]]:
+    """
+    Yield `(path, desired_content)` for each generated GitHub workflow; `None` content
+    means the file should not exist. As with skills, they're owned by pyprojkit since
+    their names are namespaced.
+    """
+    workflows = render_workflows(config, pyproject)
+    for name in WORKFLOW_NAMES:
+        path = root / WORKFLOWS_DIR / name
+        if name in workflows or path.is_file():
+            yield path, workflows.get(name)
+
+
+def _render_readme(config: ProjectConfig, root: Path) -> tuple[Path, str, str] | None:
+    """
+    Get `(path, current_content, desired_content)` for the README, if it has a managed
+    badge.
+    """
+    github = config.github
+    if not (github and github.test_workflow and github.test_workflow.readme_badge):
+        return None
+    path = root / "README.md"
+    if not path.is_file():
+        raise ConfigError(f"readme_badge requires '{path}'")
+    text = path.read_text()
+    return path, text, render_readme(github, text)
 
 
 def _skill_path(root: Path, skills_dir: str) -> Path:

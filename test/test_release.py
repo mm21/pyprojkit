@@ -1,0 +1,423 @@
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from doit.action import PythonAction
+from doit.exceptions import TaskFailed
+from doit.loader import load_tasks
+
+from pyprojkit import (
+    ConfigError,
+    DocConfig,
+    DocsWorkflowConfig,
+    GitHubConfig,
+    ProjectConfig,
+    SphinxConfig,
+    TaskFactory,
+    _release,
+)
+from pyprojkit._release import ReleaseError, ReleaseOptions, Releaser
+
+
+class Repo:
+    """
+    Fixture project in a git repository with a local remote, with commands having
+    external effects recorded instead of run.
+    """
+
+    def __init__(
+        self, root: Path, remote: Path, config: ProjectConfig, mp: pytest.MonkeyPatch
+    ):
+        self.root = root
+        self.remote = remote
+        self.config = config
+        self.cmds: list[list[str]] = []
+        self.fail: set[str] = set()
+        self.published: set[str] = set()
+        self.has_github_release = False
+        self.checks_error: str | None = None
+        self.checks_run = 0
+        self.built_version = ""
+
+        capture = _release._capture
+
+        def fake_capture(
+            cmd: list[str], cwd: Path, env: dict[str, str] | None = None
+        ) -> str:
+            if cmd[0] == "gh":
+                if cmd[1:3] == ["release", "view"] and not self.has_github_release:
+                    raise ReleaseError("release not found")
+                return "token"
+            if "--github-repo" in cmd:
+                # don't access network
+                index = cmd.index("--github-repo")
+                cmd = [*cmd[:index], *cmd[index + 2 :], "--offline"]
+            return capture(cmd, cwd, env)
+
+        mp.setattr(_release, "_capture", fake_capture)
+        mp.setattr(_release, "run", self._run)
+        mp.setattr(_release, "_get_published", lambda *_: self.published)
+        mp.delenv("UV_PUBLISH_URL", raising=False)
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=self.root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def commit(self, message: str, push: bool = True):
+        self.git("commit", "--allow-empty", "-m", message)
+        if push:
+            self.git("push", "origin", "main")
+
+    def release(self, **kwargs: object):
+        options = ReleaseOptions(**{"yes": True, **kwargs})  # type: ignore[arg-type]
+        Releaser(self.config, self.root, self._run_checks).release(options)
+
+    def remote_tags(self) -> list[str]:
+        refs = self.git("ls-remote", "--tags", "--refs", "origin").splitlines()
+        return [ref.split("refs/tags/")[1] for ref in refs]
+
+    def names(self) -> list[str]:
+        """
+        Get recorded commands as their first two or three words.
+        """
+        return [" ".join(cmd[: 3 if cmd[0] == "gh" else 2]) for cmd in self.cmds]
+
+    def _run_checks(self) -> str | None:
+        self.checks_run += 1
+        return self.checks_error
+
+    def _run(self, cmd: list[str], expect_rc: int = 0):
+        self.cmds.append(cmd)
+        if (name := " ".join(cmd[:2])) in self.fail:
+            sys.exit(f"{name} failed")
+        if cmd[:2] == ["uv", "build"]:
+            self.built_version = _get_version(Path(cmd[2]))
+            out_dir = Path(cmd[4])
+            out_dir.mkdir(parents=True)
+            (out_dir / "pkg.whl").touch()
+            (out_dir / "pkg.tar.gz").touch()
+            (out_dir / ".gitignore").touch()
+
+
+@pytest.fixture
+def repo(
+    project: Path,
+    config: ProjectConfig,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Repo:
+    # isolate from the user's git configuration
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Some Dev")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "dev@example.com")
+
+    remote = tmp_path_factory.mktemp("remote")
+    result = Repo(project, remote, config, monkeypatch)
+    (project / ".gitignore").write_text("__cache__\n__out__\n")
+    (project / "uv.lock").write_text("")
+    result.git("init", "--initial-branch=main")
+    result.git("init", "--bare", "--initial-branch=main", str(remote))
+    result.git("remote", "add", "origin", str(remote))
+    result.git("add", ".")
+    result.commit("feat: initial")
+    result.git("tag", "v0.1.0")
+    result.git("push", "origin", "v0.1.0")
+    return result
+
+
+def test_release(repo: Repo):
+    # ignored: not a release tag, and not in the branch's history
+    repo.git("tag", "vnext")
+    repo.git("switch", "--create", "other")
+    repo.git("commit", "--allow-empty", "-m", "feat: other")
+    repo.git("tag", "v5.0.0")
+    repo.git("switch", "main")
+
+    repo.commit("feat(cli): add thing")
+    repo.commit("Unconventional change")
+    repo.commit("chore: tidy")
+    repo.release()
+
+    assert repo.checks_run == 1
+    assert _get_version(repo.root) == repo.built_version == "0.1.1"
+    assert repo.git("log", "-1", "--format=%s") == "chore: release 0.1.1"
+    assert repo.git("status", "--porcelain") == ""
+    assert "v0.1.1" in repo.remote_tags()
+    assert repo.git("rev-parse", "origin/main") == repo.git("rev-parse", "v0.1.1^{}")
+    assert repo.git("worktree", "list").count("\n") == 0
+
+    # nothing github-specific, and only distributions uploaded
+    assert repo.names() == ["uv build", "uv publish"]
+    assert [Path(p).name for p in repo.cmds[1][2:]] == ["pkg.tar.gz", "pkg.whl"]
+    assert (repo.root / "__out__/release/v0.1.1.md").read_text() == (
+        "### Features\n\n"
+        "- **cli:** Add thing by Some Dev\n\n"
+        "### Maintenance\n\n"
+        "- Tidy by Some Dev\n\n"
+        "### Other\n\n"
+        "- Unconventional change by Some Dev\n"
+    )
+
+    # version is bumped relative to the new release, whose commit isn't in the notes
+    repo.commit("fix!: break thing")
+    repo.release()
+    assert _get_version(repo.root) == "0.2.0"
+    assert (repo.root / "__out__/release/v0.2.0.md").read_text() == (
+        "### Bug fixes\n\n- **Breaking:** Break thing by Some Dev\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("version", "messages", "expected"),
+    [
+        ("0.9.1", ["fix: a"], "0.9.2"),
+        ("0.9.1", ["feat: a", "fix: b"], "0.9.2"),
+        ("0.9.1", ["feat!: a", "feat: b"], "0.10.0"),
+        ("0.9.1", ["fix: a\n\nBREAKING CHANGE: b"], "0.10.0"),
+        ("0.9.1", ["whatever"], "0.9.2"),
+        ("1.2.3", ["refactor: a"], "1.2.4"),
+        ("1.2.3", ["feat(x): a", "fix: b"], "1.3.0"),
+        ("1.2.3", ["chore!: a", "feat: b"], "2.0.0"),
+        ("1.2.3", ["chore: a", "docs: b", "ci: c", "style: d", "test: e"], None),
+        ("1.2.3", ["Merge pull request #1 from a/b"], None),
+    ],
+)
+def test_version_bump(
+    repo: Repo, version: str, messages: list[str], expected: str | None
+):
+    _set_version(repo, version)
+    for message in messages:
+        repo.commit(message, push=False)
+    repo.git("push", "origin", "main")
+
+    if expected is None:
+        with pytest.raises(ReleaseError, match="No releasable changes"):
+            repo.release()
+        assert repo.checks_run == 0
+        repo.release(bump="patch")
+        expected = "1.2.4"
+    else:
+        repo.release()
+    assert _get_version(repo.root) == expected
+
+
+def test_first_release(repo: Repo):
+    repo.git("tag", "--delete", "v0.1.0")
+    repo.git("push", "origin", ":refs/tags/v0.1.0")
+    head = repo.git("rev-parse", "HEAD")
+    repo.release()
+
+    # released as is, so there's nothing to commit
+    assert repo.remote_tags() == ["v0.1.0"]
+    assert repo.git("rev-parse", "HEAD") == head
+    notes = (repo.root / "__out__/release/v0.1.0.md").read_text()
+    assert notes == "### Features\n\n- Initial by Some Dev\n"
+
+
+def test_dry_run(repo: Repo, capsys: pytest.CaptureFixture[str]):
+    repo.commit("feat: thing")
+    head = repo.git("rev-parse", "HEAD")
+    repo.release(dry_run=True, bump="major")
+    out = capsys.readouterr().out
+    assert "v0.1.0 -> v1.0.0" in out and "- Thing by Some Dev" in out
+    assert repo.git("rev-parse", "HEAD") == head
+    assert not repo.cmds and not repo.checks_run
+    assert repo.remote_tags() == ["v0.1.0"]
+
+
+def test_preconditions(repo: Repo):
+    repo.commit("feat: thing", push=False)
+    with pytest.raises(ReleaseError, match="pull or push first"):
+        repo.release()
+    repo.git("push", "origin", "main")
+
+    (repo.root / "untracked").touch()
+    with pytest.raises(ReleaseError, match="uncommitted changes"):
+        repo.release()
+    (repo.root / "untracked").unlink()
+
+    with pytest.raises(ReleaseError, match="Invalid bump"):
+        repo.release(bump="huge")
+    with pytest.raises(ReleaseError, match="when resuming"):
+        repo.release(bump="patch", resume="v0.1.0")
+    with pytest.raises(ReleaseError, match="requires ProjectConfig.github"):
+        repo.release(github=True)
+
+    repo.git("tag", "v0.1.1")
+    with pytest.raises(ReleaseError, match="version in pyproject.toml is 0.1.0"):
+        repo.release()
+    repo.git("tag", "--delete", "v0.1.1")
+
+    repo.checks_error = "- test: failed"
+    with pytest.raises(ReleaseError, match="- test: failed"):
+        repo.release()
+
+    repo.git("switch", "--create", "other")
+    with pytest.raises(ReleaseError, match="from 'main'"):
+        repo.release()
+    assert not repo.cmds and repo.remote_tags() == ["v0.1.0"]
+
+
+def test_confirm(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    import io
+
+    repo.commit("feat: thing")
+    for answer in ("n\n", "\n", ""):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(answer))
+        with pytest.raises(ReleaseError, match="Not confirmed"):
+            repo.release(yes=False)
+    assert repo.remote_tags() == ["v0.1.0"]
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO("y\n"))
+    repo.release(yes=False)
+    assert repo.remote_tags() == ["v0.1.0", "v0.1.1"]
+
+
+@pytest.mark.parametrize("reason", ["build", "push"])
+def test_undo(repo: Repo, reason: str):
+    repo.commit("feat: thing")
+    head = repo.git("rev-parse", "HEAD")
+
+    if reason == "build":
+        repo.fail = {"uv build"}
+    else:
+        hook = repo.remote / "hooks" / "pre-receive"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+
+    with pytest.raises((ReleaseError, SystemExit)):
+        repo.release()
+    assert repo.git("rev-parse", "HEAD") == head
+    assert repo.git("status", "--porcelain") == ""
+    assert _get_version(repo.root) == "0.1.0"
+    assert repo.git("tag") == "v0.1.0"
+    assert repo.remote_tags() == ["v0.1.0"]
+    assert "uv publish" not in repo.names()
+
+
+def test_undo_lock_failure(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    """
+    Edits are undone if the release fails before they're committed.
+    """
+
+    def fail(*_: object):
+        sys.exit("lock failed")
+
+    monkeypatch.setattr(_release, "refresh_lock", fail)
+    repo.commit("feat: thing")
+    with pytest.raises(SystemExit):
+        repo.release()
+    assert repo.git("status", "--porcelain") == ""
+
+
+def test_resume(repo: Repo):
+    repo.commit("feat: thing")
+    repo.fail = {"uv publish"}
+    with pytest.raises(ReleaseError, match="--resume v0.1.1"):
+        repo.release()
+    assert "v0.1.1" in repo.remote_tags()
+
+    with pytest.raises(ReleaseError, match="nothing to bump"):
+        repo.release(bump="patch")
+
+    # rerunning resumes, uploading only missing files, without running checks again
+    repo.fail.clear()
+    repo.cmds.clear()
+    repo.published = {"pkg.whl"}
+    repo.release()
+    assert repo.names() == ["uv build", "uv publish"]
+    assert [Path(p).name for p in repo.cmds[1][2:]] == ["pkg.tar.gz"]
+    assert repo.checks_run == 1
+
+    # resume by tag once there are other commits, building the tagged version
+    repo.commit("feat: other")
+    repo.release()
+    assert _get_version(repo.root) == "0.1.2"
+    repo.cmds.clear()
+    repo.published = {"pkg.whl", "pkg.tar.gz"}
+    repo.release(resume="v0.1.1")
+    assert repo.built_version == "0.1.1"
+    assert repo.names() == ["uv build"]
+    notes = (repo.root / "__out__/release/v0.1.1.md").read_text()
+    assert notes == "### Features\n\n- Thing by Some Dev\n"
+
+    # first release has no parent commit
+    repo.release(resume="v0.1.0")
+
+    with pytest.raises(ReleaseError, match="Not a release tag"):
+        repo.release(resume="main")
+    with pytest.raises(ReleaseError, match="doesn't exist"):
+        repo.release(resume="v9.9.9")
+
+
+def test_github(repo: Repo):
+    assert repo.config.tools.doc
+    repo.config = replace(
+        repo.config,
+        tools=replace(repo.config.tools, doc=DocConfig(sphinx=SphinxConfig())),
+        github=GitHubConfig(repo="me/pkg", docs_workflow=DocsWorkflowConfig()),
+    )
+    repo.commit("feat: thing")
+    repo.release(github=True)
+    assert repo.names() == [
+        "uv build",
+        "uv publish",
+        "gh release create",
+        "gh workflow run",
+    ]
+    assert "--latest=true" in repo.cmds[2]
+    assert "ref=v0.1.1" in repo.cmds[3]
+    notes = (repo.root / "__out__/release/v0.1.1.md").read_text()
+    assert "https://github.com/me/pkg/compare/v0.1.0...v0.1.1" in notes
+
+    # resuming an old release doesn't replace the latest one or its docs
+    repo.commit("feat: other")
+    repo.release(github=True)
+    repo.cmds.clear()
+    repo.release(github=True, resume="v0.1.1")
+    assert repo.names() == ["uv build", "uv publish", "gh release create"]
+    assert "--latest=false" in repo.cmds[2]
+
+    # existing release isn't created again
+    repo.cmds.clear()
+    repo.has_github_release = True
+    repo.release(github=True)
+    assert repo.names() == ["uv build", "uv publish", "gh workflow run"]
+
+
+def test_release_task(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("CI", raising=False)
+    args = ["release", "--bump", "minor", "--github", "--dry-run", "--yes"]
+    namespace = TaskFactory(config=repo.config).create_all_tasks()
+    task = {t.name: t for t in load_tasks(namespace, args=args)}["release"]
+    action = task.actions[0]
+    assert isinstance(action, PythonAction)
+    assert action.args == (
+        ReleaseOptions(bump="minor", github=True, dry_run=True, yes=True),
+    )
+
+    # errors are reported as task failures
+    result = action.py_callable(*action.args)
+    assert isinstance(result, TaskFailed)
+    assert "requires ProjectConfig.github" in str(result.message)
+
+    minimal = replace(repo.config, tools=replace(repo.config.tools, release=None))
+    with pytest.raises(ConfigError, match="tools.release"):
+        TaskFactory(config=minimal).create_release_task()
+
+
+def _get_version(root: Path) -> str:
+    return _release._get_version((root / "pyproject.toml").read_text())
+
+
+def _set_version(repo: Repo, version: str):
+    path = repo.root / "pyproject.toml"
+    path.write_text(_release._set_version(path.read_text(), version))
+    repo.git("add", ".")
+    repo.commit(f"chore: release {version}")
+    repo.git("tag", f"v{version}")

@@ -19,9 +19,10 @@ classifiers = [
 dependencies = [
   "doit>=0.36.0,<0.37",
   "nox>=2026.4.10",
-  "python-dotenv>=1.0.1,<2",
+  "pyyaml>=6.0.2,<7",
   "toml-sort>=0.24.2,<0.25",
-  "tomlkit>=0.13.3,<0.14"
+  "tomlkit>=0.13.3,<0.14",
+  "yamlcore>=0.1.1,<0.2"
 ]
 description = "Development workflow toolkit for Python projects: pyproject.toml sync, doit tasks, nox sessions"
 license = "MIT"
@@ -33,7 +34,7 @@ version = "0.9.1"
 
 [project.optional-dependencies]
 all = [
-  "pyprojkit[analysis,doc,format,test]"
+  "pyprojkit[analysis,doc,format,release,test]"
 ]
 analysis = [
   "mypy[reports]>=1.5.1,<2",
@@ -47,6 +48,9 @@ format = [
   "black>=25.1.0,<26",
   "docfmt>=0.3.0,<0.4.0",
   "isort>=6.0.1,<7"
+]
+release = [
+  "git-cliff>=2.14.2,<3"
 ]
 test = [
   "genbadge[tests,coverage]>=1.1.0,<2",
@@ -62,7 +66,8 @@ homepage = "https://github.com/mm21/pyprojkit"
 
 [dependency-groups]
 dev = [
-  "pyprojkit[all]"
+  "pyprojkit[all]",
+  "types-pyyaml>=6.0.12"
 ]
 
 [build-system]
@@ -112,7 +117,7 @@ python_version = "3.12"  # pyprojkit-managed
 
 [[tool.mypy.overrides]]
 ignore_missing_imports = true
-module = ["doit", "doit.*"]
+module = ["doit", "doit.*", "yamlcore"]
 
 [tool.nox]
 default_venv_backend = "uv"  # pyprojkit-managed

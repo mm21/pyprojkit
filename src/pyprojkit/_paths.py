@@ -37,6 +37,9 @@ MYPY_XML_PATH = MYPY_PATH / "xml"
 # build/publish artifacts
 UV_PATH = OUT_PATH / "uv"
 
+# release notes
+RELEASE_PATH = OUT_PATH / "release"
+
 # badges output
 BADGES_PATH = Path("badges")
 PYTEST_BADGE_PATH = BADGES_PATH / "tests.svg"

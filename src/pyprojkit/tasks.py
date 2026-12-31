@@ -38,7 +38,9 @@ from doit.task import Task
 from doit.tools import create_folder
 
 from . import _paths
+from ._release import ReleaseError, ReleaseOptions, Releaser
 from ._run import cleanup_dir, run
+from ._workflows import WORKFLOW_NAMES, WORKFLOWS_DIR
 from .config.base import ConfigError
 from .config.project import ProjectConfig, SkillConfig
 from .discovery import load_config
@@ -114,11 +116,17 @@ def _in_ci() -> bool:
 def _populate_sandbox(config: ProjectConfig, root: Path, sandbox: Path):
     """
     Copy the files which preflight steps may edit into the sandbox: root files, code
-    paths, the package, badges, and generated skills.
+    paths, the package, badges, and generated skills and workflows.
     """
     for path in root.iterdir():
         if path.is_file():
             shutil.copy2(path, sandbox / path.name)
+
+    for name in WORKFLOW_NAMES:
+        rel = Path(WORKFLOWS_DIR) / name
+        if (root / rel).is_file():
+            (sandbox / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / rel, sandbox / rel)
 
     skills_dirs = {SkillConfig().skills_dir}
     if skill := config.tools.skill:
@@ -412,6 +420,96 @@ class TaskFactory:
 
         return task_publish
 
+    def create_release_task(self) -> TaskCreator:
+        """
+        Create `release` task which makes a release from the configured branch: runs
+        `preflight --check`, bumps the version based on commits since the last release,
+        commits, tags, builds and pushes it, then publishes it to PyPI.
+
+        If the current commit is already released, finishes any remaining steps instead.
+        Pass `--github` to also create a GitHub release and publish docs.
+        """
+        self._require(self._config.tools.release, "tools.release")
+
+        def _run_checks() -> str | None:
+            # equivalent of `preflight --check`
+            task = self.create_preflight_task()(check=True, no_test=False)
+            return _run_actions(
+                [
+                    (action.py_callable, action.args, action.kwargs)
+                    for action in task.actions
+                    if isinstance(action, PythonAction)
+                ]
+            )
+
+        def _release(options: ReleaseOptions) -> TaskFailed | None:
+            try:
+                Releaser(self._config, self._root, _run_checks).release(options)
+            except ReleaseError as e:
+                return TaskFailed(str(e))
+            return None
+
+        @task_params(
+            [
+                {
+                    "name": "bump",
+                    "long": "bump",
+                    "type": str,
+                    "default": "",
+                    "help": "Version part to bump: major, minor or patch (default: "
+                    "based on commits)",
+                },
+                {
+                    "name": "resume",
+                    "long": "resume",
+                    "type": str,
+                    "default": "",
+                    "help": "Finish the release with the given tag, e.g. v1.2.3",
+                },
+                {
+                    "name": "github",
+                    "long": "github",
+                    "type": bool,
+                    "default": False,
+                    "help": "Create GitHub release and publish docs, if configured",
+                },
+                {
+                    "name": "yes",
+                    "long": "yes",
+                    "type": bool,
+                    "default": _in_ci(),
+                    "help": "Don't ask for confirmation (default when CI is set)",
+                },
+                {
+                    "name": "dry_run",
+                    "long": "dry-run",
+                    "type": bool,
+                    "default": False,
+                    "help": "Only show the version and notes",
+                },
+            ]
+        )
+        def task_release(
+            bump: str = "",
+            resume: str = "",
+            github: bool = False,
+            yes: bool = False,
+            dry_run: bool = False,
+        ) -> Task:
+            options = ReleaseOptions(
+                bump=bump, resume=resume, github=github, yes=yes, dry_run=dry_run
+            )
+            return Task(
+                "release",
+                actions=[(_release, (options,))],
+                targets=[],
+                file_dep=[],
+                verbosity=2,
+                doc="Bump version, tag, publish, and generate release notes",
+            )
+
+        return task_release
+
     def create_init_task(self) -> TaskCreator:
         """
         Create `init` task which generates `__init__.py` files using mkinit.
@@ -443,44 +541,7 @@ class TaskFactory:
             doc.sphinx if (doc := self._config.tools.doc) else None, "tools.doc.sphinx"
         )
 
-        def _do_copy(copy: bool):
-            if not copy:
-                return
-
-            from dotenv import load_dotenv
-
-            load_dotenv()
-
-            assert sphinx.copy_env_var, "No copy_env_var configured"
-            dest = os.environ.get(sphinx.copy_env_var)
-            assert dest, f"Environment variable {sphinx.copy_env_var} not set"
-
-            dest_path = Path(dest)
-            assert dest_path.is_dir()
-
-            # clean destination
-            for path in dest_path.iterdir():
-                if path.is_file():
-                    path.unlink()
-                else:
-                    shutil.rmtree(path)
-
-            shutil.copytree(_paths.DOC_HTML_PATH, dest, dirs_exist_ok=True)
-
-            print(f"\nCopied: {_paths.DOC_HTML_PATH} -> {dest}")
-
-        @task_params(
-            [
-                {
-                    "name": "copy",
-                    "long": "copy",
-                    "type": bool,
-                    "default": False,
-                    "help": "Copy to output folder after build",
-                }
-            ]
-        )
-        def task_doc(copy: bool) -> Task:
+        def task_doc() -> Task:
             args = [
                 "sphinx-build",
                 "-T",  # show full traceback upon error
@@ -494,7 +555,6 @@ class TaskFactory:
                 actions=[
                     (create_folder, [_paths.DOC_HTML_PATH]),
                     (run, (args,)),
-                    (_do_copy, (copy,)),
                 ],
                 targets=[
                     f"{_paths.DOC_HTML_PATH}/index.html",
@@ -579,6 +639,9 @@ class TaskFactory:
         if tools.analysis:
             creators["task_analysis"] = self.create_analysis_task()
 
+        if tools.release:
+            creators["task_release"] = self.create_release_task()
+
         creators["task_preflight"] = self.create_preflight_task()
 
         return creators
@@ -586,7 +649,7 @@ class TaskFactory:
     def create_preflight_task(self) -> TaskCreator:
         """
         Create `preflight` task which runs every enabled step: sync, init, format,
-        analysis, test, badges, and nox.
+        analysis, doc, test, badges, and nox.
 
         All steps run even if earlier ones fail; the task then fails once, listing the
         failed steps. Pass `--no-test` to skip the test steps (test, badges, nox).
@@ -622,6 +685,9 @@ class TaskFactory:
             steps.append(
                 _Step("analysis", lambda f: _task_actions(f.create_analysis_task()))
             )
+
+        if tools.doc and tools.doc.sphinx:
+            steps.append(_Step("doc", lambda f: _task_actions(f.create_doc_task())))
 
         if tools.test:
             steps.append(

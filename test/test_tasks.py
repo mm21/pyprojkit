@@ -14,9 +14,12 @@ from doit.task import Task
 from pyprojkit import (
     AnalysisConfig,
     ConfigError,
+    DocConfig,
+    MkinitConfig,
     NoxConfig,
     PackageSpec,
     ProjectConfig,
+    SphinxConfig,
     TaskFactory,
     ToolsConfig,
     tasks,
@@ -33,6 +36,7 @@ def test_create_all_tasks(project: Path):
         "task_test",
         "task_badges",
         "task_init",
+        "task_release",
         "task_preflight",
     }
 
@@ -219,6 +223,7 @@ def test_preflight_task(
         "isort",  # remaining formatters skipped
         "mypy",
         "pyright",
+        "sphinx-build",
         "pytest",
         "genbadge",
         "genbadge",
@@ -239,6 +244,7 @@ def test_preflight_task(
         "isort",
         "mypy",
         "pyright",
+        "sphinx-build",
     ]
     assert "Skipping: nox" in capsys.readouterr().out
 
@@ -380,6 +386,9 @@ def _enable_all(config: ProjectConfig) -> ProjectConfig:
             config.tools,
             analysis=AnalysisConfig.create_recommended(),
             nox=NoxConfig.create_recommended(),
+            doc=DocConfig(
+                mkinit=MkinitConfig.create_recommended(), sphinx=SphinxConfig()
+            ),
         ),
     )
 

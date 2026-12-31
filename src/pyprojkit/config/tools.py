@@ -184,6 +184,13 @@ class CoverageReportConfig(BaseToolConfig):
 
     exclude_lines: tuple[str, ...] | None = None
 
+    fail_under: float | None = None
+    """
+    Minimum total coverage percentage, below which the `test` task fails; `100` is
+    recommended for projects which are fully covered. With a lower threshold, deleting
+    covered code can cause a failure even if all new code is covered.
+    """
+
     @classmethod
     def create_recommended(cls) -> Self:
         return cls(exclude_lines=("if TYPE_CHECKING:", "\\.\\.\\.$"))

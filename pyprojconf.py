@@ -1,7 +1,10 @@
 from pyprojkit import (
+    GitHubConfig,
     ProjectConfig,
     PythonVersions,
+    ReleaseWorkflowConfig,
     RequiresPython,
+    TestWorkflowConfig,
     create_recommended_tools,
 )
 
@@ -13,4 +16,9 @@ config = ProjectConfig(
     typed=True,
     python_version_file=True,
     uv_build_backend=True,
+    github=GitHubConfig(
+        repo="mm21/pyprojkit",
+        test_workflow=TestWorkflowConfig(readme_badge=True),
+        release_workflow=ReleaseWorkflowConfig(),
+    ),
 )

@@ -13,6 +13,7 @@ from typing import Literal, Self, Sequence
 from .. import _paths
 from ..versions import PythonVersions, PythonVersionSet, RequiresPython
 from .base import BaseConfig, BaseFormatterConfig, ConfigError
+from .github import GitHubConfig
 from .tools import (
     AutoflakeConfig,
     BlackConfig,
@@ -40,6 +41,7 @@ __all__ = [
     "SphinxConfig",
     "AnalysisConfig",
     "PublishConfig",
+    "ReleaseConfig",
     "SkillConfig",
 ]
 
@@ -118,12 +120,6 @@ class SphinxConfig(BaseConfig):
     Directory containing sphinx sources.
     """
 
-    copy_env_var: str | None = None
-    """
-    Name of environment variable (or `.env` entry) giving a directory to which to copy
-    built documentation when the doc task is run with `--copy`.
-    """
-
     @classmethod
     def create_recommended(cls) -> Self:
         return cls()
@@ -189,6 +185,23 @@ class PublishConfig(BaseConfig):
 
 
 @dataclass(kw_only=True)
+class ReleaseConfig(BaseConfig):
+    """
+    Configuration for the `release` task, which bumps the version based on commits since
+    the last release, tags it, publishes it, and generates release notes.
+    """
+
+    branch: str = "main"
+    """
+    Branch from which releases are made.
+    """
+
+    @classmethod
+    def create_recommended(cls) -> Self:
+        return cls()
+
+
+@dataclass(kw_only=True)
 class SkillConfig(BaseConfig):
     """
     Agent skill integration: a `pyprojkit-python` skill in the
@@ -232,6 +245,7 @@ class ToolsConfig(BaseConfig):
     doc: DocConfig | None = None
     analysis: AnalysisConfig | None = None
     publish: PublishConfig | None = None
+    release: ReleaseConfig | None = None
     skill: SkillConfig | None = None
     """
     Agent skill integration. When `None`, managed skill files are removed on the next
@@ -243,7 +257,7 @@ class ToolsConfig(BaseConfig):
         """
         Enables every tool category, each with its opinionated settings: uv as the
         workflow tool, formatting, testing, doit, nox, mkinit, static analysis,
-        publishing and the agent skill. Sphinx is left disabled since it needs
+        publishing, releases and the agent skill. Sphinx is left disabled since it needs
         project-specific settings.
         """
         return cls(
@@ -255,6 +269,7 @@ class ToolsConfig(BaseConfig):
             doc=DocConfig.create_recommended(),
             analysis=AnalysisConfig.create_recommended(),
             publish=PublishConfig.create_recommended(),
+            release=ReleaseConfig.create_recommended(),
             skill=SkillConfig.create_recommended(),
         )
 
@@ -337,7 +352,14 @@ class ProjectConfig:
     by `uv init`. Requires uv to be installed.
     """
 
+    github: GitHubConfig | None = None
+    """
+    GitHub integration: generated workflows and README badge.
+    """
+
     def __post_init__(self):
+        self._check_github()
+
         names = [package.name for package in self.resolved_packages]
         if not names:
             raise ConfigError("At least one package must be configured")
@@ -424,6 +446,27 @@ class ProjectConfig:
                 continue
             result.append(path)
         return result
+
+    def _check_github(self):
+        """
+        Ensure tools needed by the configured GitHub workflows are enabled.
+        """
+        if (github := self.github) is None:
+            return
+        tools = self.tools
+        workflows = (
+            github.test_workflow,
+            github.release_workflow,
+            github.docs_workflow,
+        )
+        if any(workflows) and (tools.workflow_tool != "uv" or tools.doit is None):
+            raise ConfigError(
+                'GitHub workflows require tools.workflow_tool="uv" and tools.doit'
+            )
+        if github.release_workflow and tools.release is None:
+            raise ConfigError("release_workflow requires tools.release")
+        if github.docs_workflow and not (tools.doc and tools.doc.sphinx):
+            raise ConfigError("docs_workflow requires tools.doc.sphinx")
 
     def _check_patch_release(self, version: tuple[int, int]):
         """

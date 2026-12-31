@@ -5,6 +5,7 @@ Configuration model for pyprojkit.
 __submodules__ = [
     "base",
     "tools",
+    "github",
     "project",
     "profiles",
 ]
@@ -31,6 +32,12 @@ from .tools import (
     MypyConfig,
     PyrightConfig,
 )
+from .github import (
+    GitHubConfig,
+    TestWorkflowConfig,
+    ReleaseWorkflowConfig,
+    DocsWorkflowConfig,
+)
 from .project import (
     ProjectConfig,
     PackageSpec,
@@ -43,6 +50,7 @@ from .project import (
     SphinxConfig,
     AnalysisConfig,
     PublishConfig,
+    ReleaseConfig,
     SkillConfig,
 )
 from .profiles import (
@@ -66,6 +74,10 @@ __all__ = [
     "NoxConfig",
     "MypyConfig",
     "PyrightConfig",
+    "GitHubConfig",
+    "TestWorkflowConfig",
+    "ReleaseWorkflowConfig",
+    "DocsWorkflowConfig",
     "ProjectConfig",
     "PackageSpec",
     "ResolvedPackage",
@@ -77,6 +89,7 @@ __all__ = [
     "SphinxConfig",
     "AnalysisConfig",
     "PublishConfig",
+    "ReleaseConfig",
     "SkillConfig",
     "create_recommended_tools",
 ]
