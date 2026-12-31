@@ -108,7 +108,7 @@ def test_test_task_file_dep(project: Path):
     write(".gitignore", "ignored/\n__pycache__/\n")
     write("ignored/file.txt")
     write("test/deleted.py")
-    write("badges/tests.svg")
+    write("badges/cov.svg")
     git("add", ".")
     (project / "test/deleted.py").unlink()
 
@@ -129,8 +129,8 @@ def test_test_task_file_dep(project: Path):
 def test_badges_task(project: Path):
     task = TaskFactory().create_badges_task()()
     assert task.name == "badges"
-    assert "badges/tests.svg" in task.targets
-    assert "__out__/test/junit.xml" in task.file_dep
+    assert task.targets == ["badges/cov.svg"]
+    assert task.file_dep == {"__out__/test/cov/coverage.xml"}
 
 
 def test_publish_task(project: Path):
@@ -226,7 +226,6 @@ def test_preflight_task(
         "sphinx-build",
         "pytest",
         "genbadge",
-        "genbadge",
         "nox",
     ]
 
@@ -294,7 +293,7 @@ def test_preflight_check(
     assert isinstance(result, TaskFailed)
     assert result.message == (
         "Failed steps:\n- check: would change "
-        f"{sync_path.as_posix()}, {stale_path.as_posix()}, badges/cov.svg, badges/tests.svg, pyproject.toml, "
+        f"{sync_path.as_posix()}, {stale_path.as_posix()}, badges/cov.svg, pyproject.toml, "
         f"{init_path.as_posix()}"
     )
     out = capsys.readouterr().out

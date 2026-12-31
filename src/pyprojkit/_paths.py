@@ -42,5 +42,4 @@ RELEASE_PATH = OUT_PATH / "release"
 
 # badges output
 BADGES_PATH = Path("badges")
-PYTEST_BADGE_PATH = BADGES_PATH / "tests.svg"
 COV_BADGE_PATH = BADGES_PATH / "cov.svg"

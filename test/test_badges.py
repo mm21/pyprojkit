@@ -29,10 +29,7 @@ PYPI_BADGES = [
     "[![Python versions](https://img.shields.io/pypi/pyversions/fixture-pkg.svg)](https://pypi.org/project/fixture-pkg)",
     "[![PyPI](https://img.shields.io/pypi/v/fixture-pkg?color=%2334D058&label=pypi%20package)](https://pypi.org/project/fixture-pkg)",
 ]
-TEST_BADGES = [
-    "[![Tests](./badges/tests.svg?dummy=8484744)]()",
-    "[![Coverage](./badges/cov.svg?dummy=8484744)]()",
-]
+COVERAGE_BADGE = "[![Coverage](./badges/cov.svg?dummy=8484744)]()"
 BLACK_BADGE = "[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)"
 
 WORKFLOW_URL = "https://github.com/me/pkg/actions/workflows/pyprojkit"
@@ -62,7 +59,7 @@ def test_readme(project: Path, config: ProjectConfig):
     readme.write_text(f"# Title\n\n[other] {START}\n{END}\n\nText\n")
     assert sync(config, project, check=True) is False
     sync(config, project)
-    badges = "\n".join([*PYPI_BADGES, *TEST_BADGES, BLACK_BADGE])
+    badges = "\n".join([*PYPI_BADGES, COVERAGE_BADGE, BLACK_BADGE])
     assert readme.read_text() == (
         f"# Title\n\n[other] {START}\n{badges} {END}\n\nText\n"
     )
@@ -83,7 +80,7 @@ def test_readme(project: Path, config: ProjectConfig):
     [
         (ToolsConfig(publish=PublishConfig()), PYPI_BADGES),
         (ToolsConfig(release=ReleaseConfig()), PYPI_BADGES),
-        (ToolsConfig(test=TestConfig()), TEST_BADGES),
+        (ToolsConfig(test=TestConfig()), [COVERAGE_BADGE]),
         (
             ToolsConfig(formatting=FormattingConfig(formatters=(BlackConfig(),))),
             [BLACK_BADGE],
@@ -111,7 +108,7 @@ def test_workflows(project: Path, config: ProjectConfig):
     )
     assert _sync_badges(config, project) == [
         *PYPI_BADGES,
-        *TEST_BADGES,
+        COVERAGE_BADGE,
         BLACK_BADGE,
         PREFLIGHT_WORKFLOW_BADGE,
         RELEASE_WORKFLOW_BADGE,
@@ -121,7 +118,7 @@ def test_workflows(project: Path, config: ProjectConfig):
     # only configured workflows have badges
     github = replace(github, preflight_workflow=None, docs_workflow=None)
     badges = _sync_badges(replace(config, github=github), project)
-    assert badges[5:] == [RELEASE_WORKFLOW_BADGE]
+    assert badges[4:] == [RELEASE_WORKFLOW_BADGE]
 
 
 def test_missing_name(project: Path, config: ProjectConfig):

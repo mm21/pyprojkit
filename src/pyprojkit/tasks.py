@@ -381,21 +381,12 @@ class TaskFactory:
 
     def create_badges_task(self) -> TaskCreator:
         """
-        Create `badges` task which generates badges from test results.
+        Create `badges` task which generates a coverage badge from test results.
         """
         self._require(self._config.tools.test, "tools.test")
 
         def task_badges() -> Task:
-            tests_args = [
-                "genbadge",
-                "tests",
-                "-i",
-                str(_paths.JUNIT_PATH),
-                "-o",
-                str(_paths.PYTEST_BADGE_PATH),
-            ]
-
-            cov_args = [
+            args = [
                 "genbadge",
                 "coverage",
                 "-i",
@@ -408,20 +399,12 @@ class TaskFactory:
                 "badges",
                 actions=[
                     (create_folder, [_paths.BADGES_PATH]),
-                    (run, (tests_args,)),
-                    (run, (cov_args,)),
-                    (_normalize_svg, [_paths.PYTEST_BADGE_PATH]),
+                    (run, (args,)),
                     (_normalize_svg, [_paths.COV_BADGE_PATH]),
                 ],
-                targets=[
-                    str(_paths.PYTEST_BADGE_PATH),
-                    str(_paths.COV_BADGE_PATH),
-                ],
-                file_dep=[
-                    str(_paths.JUNIT_PATH),
-                    str(_paths.COV_XML_PATH),
-                ],
-                doc="Generate badges from test results",
+                targets=[str(_paths.COV_BADGE_PATH)],
+                file_dep=[str(_paths.COV_XML_PATH)],
+                doc="Generate coverage badge from test results",
             )
 
         return task_badges
