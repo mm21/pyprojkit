@@ -284,6 +284,9 @@ def test_preflight_check(
     )
     monkeypatch.setattr(tasks, "_normalize_svg", lambda _: None)
     task_creator = TaskFactory(config=_enable_all(config)).create_preflight_task()
+    stale_path = Path(".github/workflows/pyprojkit-old.yml")
+    stale_path.parent.mkdir(parents=True)
+    stale_path.touch()
     original = _snapshot(project)
 
     # edits made in sandbox and compared, real sync included
@@ -291,7 +294,7 @@ def test_preflight_check(
     assert isinstance(result, TaskFailed)
     assert result.message == (
         "Failed steps:\n- check: would change "
-        f"{sync_path.as_posix()}, badges/cov.svg, badges/tests.svg, pyproject.toml, "
+        f"{sync_path.as_posix()}, {stale_path.as_posix()}, badges/cov.svg, badges/tests.svg, pyproject.toml, "
         f"{init_path.as_posix()}"
     )
     out = capsys.readouterr().out
@@ -312,6 +315,35 @@ def test_preflight_check(
     capsys.readouterr()
     assert _run_preflight(task_creator(check=True, no_test=False)) is None
     assert "would change" not in capsys.readouterr().out
+
+
+def test_preflight_github_actions(
+    project: Path,
+    config: ProjectConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    summary = project / "summary.md"
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    _fake_run(monkeypatch, fail={"mypy"})
+    monkeypatch.setattr(tasks, "sync", lambda *_: None)
+
+    task_creator = TaskFactory(config=_enable_all(config)).create_preflight_task()
+    result = _run_preflight(task_creator(check=False, no_test=True))
+    assert isinstance(result, TaskFailed)
+
+    # failures are printed outside of the group, which is collapsed
+    out = capsys.readouterr().out
+    assert "::group::Step: format\n::endgroup::\n::group::Step: analysis\n" in out
+    assert "::endgroup::\n##### Failed: analysis: mypy failed\n" in out
+    assert summary.read_text(encoding="utf-8") == (
+        "### Preflight\n\n| Step | Result |\n| --- | --- |\n"
+        "| sync | ✅ passed |\n| init | ✅ passed |\n| format | ✅ passed |\n"
+        "| analysis | ❌ failed |\n| doc | ✅ passed |\n"
+        "| test | skipped |\n| badges | skipped |\n| nox | skipped |\n"
+        "\n```text\nanalysis: mypy failed\n```\n"
+    )
 
 
 @pytest.mark.parametrize(

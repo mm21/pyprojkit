@@ -9,7 +9,7 @@ import re
 import tomlkit
 
 from . import _paths
-from ._workflows import DOCS_WORKFLOW, RELEASE_WORKFLOW, TEST_WORKFLOW
+from ._workflows import DOCS_WORKFLOW, PREFLIGHT_WORKFLOW, RELEASE_WORKFLOW
 from .config.base import ConfigError
 from .config.github import GitHubConfig
 from .config.project import ProjectConfig
@@ -93,12 +93,14 @@ def _render_badges(config: ProjectConfig, pyproject: str) -> list[str]:
 
 def _render_workflow_badges(github: GitHubConfig) -> list[str]:
     badges: list[str] = []
-    if test := github.test_workflow:
+    if preflight := github.preflight_workflow:
         # the badge can only be filtered by a specific branch
         branch = next(
-            (b for b in test.branches if not re.search(r"[*?!+\[\]]", b)), None
+            (b for b in preflight.branches if not re.search(r"[*?!+\[\]]", b)), None
         )
-        badges.append(_render_workflow_badge(github, "Test", TEST_WORKFLOW, branch))
+        badges.append(
+            _render_workflow_badge(github, "Preflight", PREFLIGHT_WORKFLOW, branch)
+        )
     if github.release_workflow:
         badges.append(_render_workflow_badge(github, "Release", RELEASE_WORKFLOW))
     if github.docs_workflow:

@@ -29,7 +29,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 from doit import task_params
 from doit.action import PythonAction
@@ -40,7 +40,7 @@ from doit.tools import create_folder
 from . import _paths
 from ._release import ReleaseError, ReleaseOptions, Releaser
 from ._run import cleanup_dir, run
-from ._workflows import WORKFLOW_NAMES, WORKFLOWS_DIR
+from ._workflows import WORKFLOWS_DIR, WORKFLOWS_PATTERN
 from .config.base import ConfigError
 from .config.project import ProjectConfig, SkillConfig
 from .discovery import load_config
@@ -113,6 +113,40 @@ def _in_ci() -> bool:
     return os.environ.get("CI", "").lower() not in ("", "0", "false", "no")
 
 
+@contextlib.contextmanager
+def _log_section(title: str) -> Iterator[None]:
+    """
+    Print a heading for the output within the context, as a collapsible group if running
+    in GitHub Actions.
+    """
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        print(f"##### {title}", flush=True)
+        yield
+        return
+
+    print(f"::group::{title}", flush=True)
+    try:
+        yield
+    finally:
+        print("::endgroup::", flush=True)
+
+
+def _write_job_summary(results: dict[str, str], failures: list[str]):
+    """
+    Add the result of each preflight step to the job summary if running in GitHub
+    Actions.
+    """
+    if not (path := os.environ.get("GITHUB_STEP_SUMMARY")):
+        return
+
+    lines = ["### Preflight", "", "| Step | Result |", "| --- | --- |"]
+    lines += [f"| {name} | {result} |" for name, result in results.items()]
+    if failures:
+        lines += ["", "```text", *failures, "```"]
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 def _populate_sandbox(config: ProjectConfig, root: Path, sandbox: Path):
     """
     Copy the files which preflight steps may edit into the sandbox: root files, code
@@ -122,11 +156,11 @@ def _populate_sandbox(config: ProjectConfig, root: Path, sandbox: Path):
         if path.is_file():
             shutil.copy2(path, sandbox / path.name)
 
-    for name in WORKFLOW_NAMES:
-        rel = Path(WORKFLOWS_DIR) / name
-        if (root / rel).is_file():
-            (sandbox / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / rel, sandbox / rel)
+    for path in (root / WORKFLOWS_DIR).glob(WORKFLOWS_PATTERN):
+        if path.is_file():
+            dest = sandbox / path.relative_to(root)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dest)
 
     skills_dirs = {SkillConfig().skills_dir}
     if skill := config.tools.skill:
@@ -749,11 +783,14 @@ class TaskFactory:
         """
         Run preflight steps, editing files in the given sandbox (check mode) if any.
         """
+        results: dict[str, str] = {}
         failures: list[str] = []
 
-        def record(name: str, error: str):
-            print(f"##### Failed: {name}: {error}", flush=True)
-            failures.append(f"{name}: {error}")
+        def record(name: str, error: str | None):
+            results[name] = "✅ passed" if error is None else "❌ failed"
+            if error is not None:
+                print(f"##### Failed: {name}: {error}", flush=True)
+                failures.append(f"{name}: {error}")
 
         # in check mode, edits are made in the sandbox and compared once all steps have
         # run, as a later step may undo an earlier one's changes (e.g. format reformats
@@ -768,27 +805,29 @@ class TaskFactory:
         for step in steps:
             if no_test and step.test:
                 print(f"##### Skipping: {step.name}", flush=True)
+                results[step.name] = "skipped"
                 continue
 
-            print(f"##### Step: {step.name}", flush=True)
-            if sandbox_factory is not None and step.edits:
-                assert sandbox is not None
-                for path in step.inputs:
-                    if (self._root / path).is_file():
-                        (sandbox / path).parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(self._root / path, sandbox / path)
-                with contextlib.chdir(sandbox):
-                    error = _run_actions(step.get_actions(sandbox_factory))
-            else:
-                error = _run_actions(step.get_actions(self))
+            with _log_section(f"Step: {step.name}"):
+                if sandbox_factory is not None and step.edits:
+                    assert sandbox is not None
+                    for path in step.inputs:
+                        if (self._root / path).is_file():
+                            (sandbox / path).parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(self._root / path, sandbox / path)
+                    with contextlib.chdir(sandbox):
+                        error = _run_actions(step.get_actions(sandbox_factory))
+                else:
+                    error = _run_actions(step.get_actions(self))
 
-            if error is not None:
-                record(step.name, error)
+            record(step.name, error)
 
         if sandbox is not None:
-            print("##### Check: comparing edits", flush=True)
-            if changed := _compare(original, _snapshot(sandbox)):
-                record("check", "would change " + ", ".join(changed))
+            with _log_section("Check: comparing edits"):
+                changed = _compare(original, _snapshot(sandbox))
+            record("check", f"would change {', '.join(changed)}" if changed else None)
+
+        _write_job_summary(results, failures)
 
         print()
         if failures:

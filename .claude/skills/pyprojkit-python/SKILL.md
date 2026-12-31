@@ -34,7 +34,7 @@ For changes which may behave differently across Python versions, also run `uv ru
 
 Generated in `.github/workflows` from `ProjectConfig.github`; don't edit them by hand. Settings without a dedicated option can be set via `overrides`.
 
-- `pyprojkit-test.yml`: runs `uv run doit preflight --check` upon push to `main` and for pull requests. Run the same command locally to reproduce a failure, or without `--check` to fix files in place. It also fails if committed badges are out of date: run `uv run doit badges` after changing tests or coverage.
+- `pyprojkit-preflight.yml`: runs `uv run doit preflight --check` upon push to `main` and for pull requests. Run the same command locally to reproduce a failure, or without `--check` to fix files in place. It also fails if committed badges are out of date: run `uv run doit badges` after changing tests or coverage.
 - `pyprojkit-release.yml`: makes a release; see below.
 - `pyprojkit-docs.yml`: builds docs and deploys them to GitHub Pages. Triggered by releases; to redeploy without one, run `gh workflow run pyprojkit-docs.yml -f ref=<tag>`.
 

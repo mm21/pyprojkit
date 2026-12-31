@@ -45,6 +45,15 @@ config = ProjectConfig(packages="fixture_pkg", requires_python=RequiresPython((3
 
 
 @pytest.fixture(autouse=True)
+def no_github_actions(monkeypatch: pytest.MonkeyPatch):
+    """
+    Behave the same in GitHub Actions as elsewhere, and don't write to its job summary.
+    """
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def lock_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """
     Record lock commands instead of running them.

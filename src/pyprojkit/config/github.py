@@ -12,7 +12,7 @@ from .base import ConfigError
 
 __all__ = [
     "GitHubConfig",
-    "TestWorkflowConfig",
+    "PreflightWorkflowConfig",
     "ReleaseWorkflowConfig",
     "DocsWorkflowConfig",
 ]
@@ -21,13 +21,11 @@ _REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")
 
 
 @dataclass(kw_only=True)
-class TestWorkflowConfig:
+class PreflightWorkflowConfig:
     """
     Workflow which runs `doit preflight --check` upon push, written to
-    `pyprojkit-test.yml`.
+    `pyprojkit-preflight.yml`. These are the same checks run by `doit release`.
     """
-
-    __test__ = False  # not a test class, despite its name
 
     branches: Sequence[str] = ("main",)
     """
@@ -71,7 +69,7 @@ class ReleaseWorkflowConfig:
 
     overrides: Mapping[str, Any] = field(default_factory=dict)
     """
-    Content merged into the generated workflow; see `TestWorkflowConfig.overrides`.
+    Content merged into the generated workflow; see `PreflightWorkflowConfig.overrides`.
     """
 
 
@@ -90,15 +88,16 @@ class DocsWorkflowConfig:
 
     overrides: Mapping[str, Any] = field(default_factory=dict)
     """
-    Content merged into the generated workflow; see `TestWorkflowConfig.overrides`.
+    Content merged into the generated workflow; see `PreflightWorkflowConfig.overrides`.
     """
 
 
 @dataclass(kw_only=True)
 class GitHubConfig:
     """
-    GitHub integration. Workflows are opt-in, and removed when dropped from the
-    configuration; they require uv as the workflow tool, and doit.
+    GitHub integration. Workflows are opt-in; they require uv as the workflow tool, and
+    doit. Any other `pyprojkit-*.yml` workflows are removed upon sync, such as those
+    dropped from the configuration.
     """
 
     repo: str
@@ -113,7 +112,7 @@ class GitHubConfig:
     new uv release can't cause the sync check to fail.
     """
 
-    test_workflow: TestWorkflowConfig | None = None
+    preflight_workflow: PreflightWorkflowConfig | None = None
     release_workflow: ReleaseWorkflowConfig | None = None
     docs_workflow: DocsWorkflowConfig | None = None
 
