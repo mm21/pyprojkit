@@ -34,7 +34,7 @@ from .tools import (
 )
 from .github import (
     GitHubConfig,
-    TestWorkflowConfig,
+    PreflightWorkflowConfig,
     ReleaseWorkflowConfig,
     DocsWorkflowConfig,
 )
@@ -75,7 +75,7 @@ __all__ = [
     "MypyConfig",
     "PyrightConfig",
     "GitHubConfig",
-    "TestWorkflowConfig",
+    "PreflightWorkflowConfig",
     "ReleaseWorkflowConfig",
     "DocsWorkflowConfig",
     "ProjectConfig",

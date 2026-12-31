@@ -16,7 +16,8 @@ def run(cmd: list[str], expect_rc: int | set[int] = 0):
     See `get_env()` for the environment used.
     """
     expect_rcs = expect_rc if isinstance(expect_rc, set) else {expect_rc}
-    print(f"=== Running: {cmd}")
+    # flush so this precedes the output of the command
+    print(f"=== Running: {cmd}", flush=True)
     rc = subprocess.call(cmd, env=get_env())
     if rc not in expect_rcs:
         sys.exit(f"{cmd[0]} failed: rc={rc}, cmd={cmd}")

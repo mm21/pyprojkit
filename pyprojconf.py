@@ -5,12 +5,12 @@ from pyprojkit import (
     DocsWorkflowConfig,
     GitHubConfig,
     MkinitConfig,
+    PreflightWorkflowConfig,
     ProjectConfig,
     PythonVersions,
     ReleaseWorkflowConfig,
     RequiresPython,
     SphinxConfig,
-    TestWorkflowConfig,
     create_recommended_tools,
 )
 
@@ -30,7 +30,7 @@ config = ProjectConfig(
     uv_build_backend=True,
     github=GitHubConfig(
         repo="mm21/pyprojkit",
-        test_workflow=TestWorkflowConfig(),
+        preflight_workflow=PreflightWorkflowConfig(),
         release_workflow=ReleaseWorkflowConfig(),
         docs_workflow=DocsWorkflowConfig(),
     ),

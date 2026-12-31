@@ -12,10 +12,10 @@ from pyprojkit import (
     DocConfig,
     DocsWorkflowConfig,
     GitHubConfig,
+    PreflightWorkflowConfig,
     ProjectConfig,
     ReleaseWorkflowConfig,
     SphinxConfig,
-    TestWorkflowConfig,
     ToolsConfig,
     render_skill,
     sync,
@@ -31,27 +31,35 @@ def test_workflows_sync(project: Path, config: ProjectConfig):
     assert not (project / ".github").exists()
 
     sync(config, project)
-    names = ("pyprojkit-test.yml", "pyprojkit-release.yml", "pyprojkit-docs.yml")
+    names = ("pyprojkit-preflight.yml", "pyprojkit-release.yml", "pyprojkit-docs.yml")
     assert {p.name for p in (project / WORKFLOWS_PATH).iterdir()} == set(names)
     assert sync(config, project, check=True) is True
 
     # hand edits are detected and overwritten
-    path = project / WORKFLOWS_PATH / "pyprojkit-test.yml"
+    path = project / WORKFLOWS_PATH / "pyprojkit-preflight.yml"
     content = path.read_text()
     path.write_text("edited")
     assert sync(config, project, check=True) is False
     sync(config, project)
     assert path.read_text() == content
 
-    # removed when dropped, leaving others alone
+    # unknown workflows with our prefix are removed, leaving others alone
+    unknown = project / WORKFLOWS_PATH / "pyprojkit-unknown.yml"
     other = project / WORKFLOWS_PATH / "other.yml"
+    unknown.touch()
     other.touch()
+    assert sync(config, project, check=True) is False
+    assert unknown.exists()
+    sync(config, project)
+    assert {p.name for p in other.parent.iterdir()} == {*names, other.name}
+
+    # removed when dropped
     sync(replace(config, github=None), project)
     assert list((project / WORKFLOWS_PATH).iterdir()) == [other]
 
 
-def test_test_workflow(config: ProjectConfig):
-    test = TestWorkflowConfig(
+def test_preflight_workflow(config: ProjectConfig):
+    preflight_config = PreflightWorkflowConfig(
         branches=("main", "release/*"),
         pull_request=False,
         extra_os=("macos-latest",),
@@ -61,14 +69,21 @@ def test_test_workflow(config: ProjectConfig):
             "jobs": {"preflight": {"timeout-minutes": 30}},
         },
     )
-    workflow = _load(config, test_workflow=test)["pyprojkit-test.yml"]
+    workflow = _load(config, preflight_workflow=preflight_config)[
+        "pyprojkit-preflight.yml"
+    ]
     assert workflow["on"] == {
         "push": {"branches": ["main", "release/*"]},
         "workflow_dispatch": {},
         "schedule": [{"cron": "0 0 * * 0"}],
     }
     assert workflow["env"] == {"KEY": "value"}
-    assert "\non:\n" in _render(config, test_workflow=test)["pyprojkit-test.yml"]
+    assert (
+        "\non:\n"
+        in _render(config, preflight_workflow=preflight_config)[
+            "pyprojkit-preflight.yml"
+        ]
+    )
 
     preflight = workflow["jobs"]["preflight"]
     assert preflight["timeout-minutes"] == 30
@@ -85,10 +100,12 @@ def test_test_workflow(config: ProjectConfig):
 def test_uv_version(config: ProjectConfig):
     def get_version(pyproject: str, uv_version: str | None = None) -> str:
         github = GitHubConfig(
-            repo="me/pkg", uv_version=uv_version, test_workflow=TestWorkflowConfig()
+            repo="me/pkg",
+            uv_version=uv_version,
+            preflight_workflow=PreflightWorkflowConfig(),
         )
         text = render_workflows(replace(config, github=github), pyproject)
-        workflow = _parse(text["pyprojkit-test.yml"])
+        workflow = _parse(text["pyprojkit-preflight.yml"])
         return workflow["jobs"]["preflight"]["steps"][1]["with"]["version"]
 
     other = '[build-system]\nrequires = ["hatchling"]\n'
@@ -121,9 +138,11 @@ def test_github_config_invalid(config: ProjectConfig):
         GitHubConfig(repo="https://github.com/me/pkg")
 
     tools = config.tools
-    test = GitHubConfig(repo="me/pkg", test_workflow=TestWorkflowConfig())
+    preflight = GitHubConfig(
+        repo="me/pkg", preflight_workflow=PreflightWorkflowConfig()
+    )
     with pytest.raises(ConfigError, match="workflow_tool"):
-        replace(config, tools=replace(tools, workflow_tool="poetry"), github=test)
+        replace(config, tools=replace(tools, workflow_tool="poetry"), github=preflight)
 
     release = GitHubConfig(repo="me/pkg", release_workflow=ReleaseWorkflowConfig())
     with pytest.raises(ConfigError, match="requires tools.release"):
@@ -168,7 +187,7 @@ def _enable(config: ProjectConfig) -> ProjectConfig:
         tools=replace(config.tools, doc=DocConfig(sphinx=SphinxConfig())),
         github=GitHubConfig(
             repo="me/pkg",
-            test_workflow=TestWorkflowConfig(),
+            preflight_workflow=PreflightWorkflowConfig(),
             release_workflow=ReleaseWorkflowConfig(),
             docs_workflow=DocsWorkflowConfig(),
         ),

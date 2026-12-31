@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from ._workflows import (
     DOCS_WORKFLOW,
+    PREFLIGHT_WORKFLOW,
     RELEASE_WORKFLOW,
-    TEST_WORKFLOW,
     WORKFLOWS_DIR,
 )
 from .config.project import ProjectConfig
@@ -197,9 +197,9 @@ def _render_github(config: ProjectConfig) -> str | None:
         return None
 
     lines: list[str] = []
-    if test := github.test_workflow:
-        branches = ", ".join(f"`{branch}`" for branch in test.branches)
-        prs = " and for pull requests" if test.pull_request else ""
+    if preflight := github.preflight_workflow:
+        branches = ", ".join(f"`{branch}`" for branch in preflight.branches)
+        prs = " and for pull requests" if preflight.pull_request else ""
         badges = (
             f" It also fails if committed badges are out of date: run "
             f"`{_cmd(config, 'doit badges')}` after changing tests or coverage."
@@ -207,7 +207,7 @@ def _render_github(config: ProjectConfig) -> str | None:
             else ""
         )
         lines.append(
-            f"- `{TEST_WORKFLOW}`: runs `{_cmd(config, 'doit preflight --check')}` upon "
+            f"- `{PREFLIGHT_WORKFLOW}`: runs `{_cmd(config, 'doit preflight --check')}` upon "
             f"push to {branches}{prs}. Run the same command locally to reproduce a "
             f"failure, or without `--check` to fix files in place.{badges}"
         )

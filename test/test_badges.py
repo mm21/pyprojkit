@@ -11,13 +11,13 @@ from pyprojkit import (
     FormattingConfig,
     GitHubConfig,
     IsortConfig,
+    PreflightWorkflowConfig,
     ProjectConfig,
     PublishConfig,
     ReleaseConfig,
     ReleaseWorkflowConfig,
     SphinxConfig,
     TestConfig,
-    TestWorkflowConfig,
     ToolsConfig,
     sync,
 )
@@ -36,9 +36,7 @@ TEST_BADGES = [
 BLACK_BADGE = "[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)"
 
 WORKFLOW_URL = "https://github.com/me/pkg/actions/workflows/pyprojkit"
-TEST_WORKFLOW_BADGE = (
-    f"[![Test]({WORKFLOW_URL}-test.yml/badge.svg?branch=main)]({WORKFLOW_URL}-test.yml)"
-)
+PREFLIGHT_WORKFLOW_BADGE = f"[![Preflight]({WORKFLOW_URL}-preflight.yml/badge.svg?branch=main)]({WORKFLOW_URL}-preflight.yml)"
 RELEASE_WORKFLOW_BADGE = (
     f"[![Release]({WORKFLOW_URL}-release.yml/badge.svg)]({WORKFLOW_URL}-release.yml)"
 )
@@ -102,7 +100,7 @@ def test_tools(
 def test_workflows(project: Path, config: ProjectConfig):
     github = GitHubConfig(
         repo="me/pkg",
-        test_workflow=TestWorkflowConfig(branches=("release/*", "main")),
+        preflight_workflow=PreflightWorkflowConfig(branches=("release/*", "main")),
         release_workflow=ReleaseWorkflowConfig(),
         docs_workflow=DocsWorkflowConfig(),
     )
@@ -115,13 +113,13 @@ def test_workflows(project: Path, config: ProjectConfig):
         *PYPI_BADGES,
         *TEST_BADGES,
         BLACK_BADGE,
-        TEST_WORKFLOW_BADGE,
+        PREFLIGHT_WORKFLOW_BADGE,
         RELEASE_WORKFLOW_BADGE,
         DOCS_WORKFLOW_BADGE,
     ]
 
     # only configured workflows have badges
-    github = replace(github, test_workflow=None, docs_workflow=None)
+    github = replace(github, preflight_workflow=None, docs_workflow=None)
     badges = _sync_badges(replace(config, github=github), project)
     assert badges[5:] == [RELEASE_WORKFLOW_BADGE]
 

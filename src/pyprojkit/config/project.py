@@ -491,7 +491,7 @@ class ProjectConfig:
             return
         tools = self.tools
         workflows = (
-            github.test_workflow,
+            github.preflight_workflow,
             github.release_workflow,
             github.docs_workflow,
         )
