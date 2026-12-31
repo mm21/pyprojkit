@@ -154,12 +154,12 @@ def test_release(repo: Repo):
     assert repo.names() == ["uv build", "uv publish"]
     assert [Path(p).name for p in repo.cmds[1][2:]] == ["pkg.tar.gz", "pkg.whl"]
     assert (repo.root / "__out__/release/v0.1.1.md").read_text() == (
-        "### Features\n\n"
-        "- **cli:** Add thing by Some Dev\n\n"
-        "### Maintenance\n\n"
-        "- Tidy by Some Dev\n\n"
-        "### Other\n\n"
-        "- Unconventional change by Some Dev\n"
+        "## Features\n\n"
+        "- **cli:** Add thing (Some Dev)\n\n"
+        "## Maintenance\n\n"
+        "- Tidy (Some Dev)\n\n"
+        "## Other\n\n"
+        "- Unconventional change (Some Dev)\n"
     )
 
     # version is bumped relative to the new release, whose commit isn't in the notes
@@ -167,7 +167,7 @@ def test_release(repo: Repo):
     repo.release()
     assert _get_version(repo.root) == "0.2.0"
     assert (repo.root / "__out__/release/v0.2.0.md").read_text() == (
-        "### Bug fixes\n\n- **Breaking:** Break thing by Some Dev\n"
+        "## Bug fixes\n\n- **Breaking:** Break thing (Some Dev)\n"
     )
 
 
@@ -215,7 +215,7 @@ def test_first_release(repo: Repo):
     assert repo.remote_tags() == ["v0.1.0"]
     assert repo.git("rev-parse", "HEAD") == head
     notes = (repo.root / "__out__/release/v0.1.0.md").read_text()
-    assert notes == "### Features\n\n- Initial by Some Dev\n"
+    assert notes == "## Features\n\n- Initial (Some Dev)\n"
 
 
 def test_dry_run(repo: Repo, capsys: pytest.CaptureFixture[str]):
@@ -223,7 +223,7 @@ def test_dry_run(repo: Repo, capsys: pytest.CaptureFixture[str]):
     head = repo.git("rev-parse", "HEAD")
     repo.release(dry_run=True, bump="major")
     out = capsys.readouterr().out
-    assert "v0.1.0 -> v1.0.0" in out and "- Thing by Some Dev" in out
+    assert "v0.1.0 -> v1.0.0" in out and "- Thing (Some Dev)" in out
     assert repo.git("rev-parse", "HEAD") == head
     assert not repo.cmds and not repo.checks_run
     assert repo.remote_tags() == ["v0.1.0"]
@@ -344,7 +344,7 @@ def test_resume(repo: Repo):
     assert repo.built_version == "0.1.1"
     assert repo.names() == ["uv build"]
     notes = (repo.root / "__out__/release/v0.1.1.md").read_text()
-    assert notes == "### Features\n\n- Thing by Some Dev\n"
+    assert notes == "## Features\n\n- Thing (Some Dev)\n"
 
     # first release has no parent commit
     repo.release(resume="v0.1.0")
