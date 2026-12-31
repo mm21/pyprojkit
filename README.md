@@ -6,11 +6,9 @@ Development workflow toolkit for Python projects
 [![PyPI](https://img.shields.io/pypi/v/pyprojkit?color=%2334D058&label=pypi%20package)](https://pypi.org/project/pyprojkit)
 [![Tests](./badges/tests.svg?dummy=8484744)]()
 [![Coverage](./badges/cov.svg?dummy=8484744)]()
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
-
-<!-- pyprojkit-badges-start -->
-[![CI](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-test.yml/badge.svg?branch=main)](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-test.yml)
-<!-- pyprojkit-badges-end -->
+[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black) <!-- pyprojkit-badges-start -->
+[![Test](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-test.yml/badge.svg?branch=main)](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-test.yml)
+[![Release](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-release.yml/badge.svg)](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-release.yml) <!-- pyprojkit-badges-end -->
 
 - [PyProjKit](#pyprojkit)
   - [Motivation](#motivation)
@@ -359,11 +357,11 @@ github = GitHubConfig(
     test_workflow=TestWorkflowConfig(
         branches=("main",),
         extra_os=("macos-latest",),
-        readme_badge=True,
         overrides={"jobs": {"preflight": {"timeout-minutes": 30}}},
     ),
     release_workflow=ReleaseWorkflowConfig(),
     docs_workflow=DocsWorkflowConfig(),
+    readme_badges=True,
 )
 ```
 
@@ -373,7 +371,7 @@ github = GitHubConfig(
 
 Anything without a dedicated option can be set via `overrides`, which is merged into the generated workflow. Like the agent skill, these files are overwritten on sync and removed when dropped from the configuration. Actions are pinned by commit, and uv to the minimum version allowed by the `uv_build` requirement (or `GitHubConfig.uv_version`), so new releases of them don't break existing workflows.
 
-With `readme_badge=True`, a badge with the test workflow's status is inserted in `README.md` between two marker comments, `<!-- pyprojkit-badges-start -->` and `<!-- pyprojkit-badges-end -->`. Add them where the badge should go, each on its own line.
+With `readme_badges=True`, a status badge for each configured workflow is inserted in `README.md` between two marker comments, `<!-- pyprojkit-badges-start -->` and `<!-- pyprojkit-badges-end -->`. Add them where the badges should go, each at the end of a line. To show them inline with other badges, put the start marker on the same line as the preceding badge: a comment at the start of a line begins a new paragraph.
 
 Trigger workflows from GitHub's Actions tab or the command line:
 

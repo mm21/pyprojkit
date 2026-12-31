@@ -117,8 +117,8 @@ def test_release_and_docs_workflows(config: ProjectConfig):
     assert docs["jobs"]["deploy"]["environment"]["name"] == "github-pages"
 
 
-def test_readme_badge(project: Path, config: ProjectConfig):
-    config = _enable(config, readme_badge=True)
+def test_readme_badges(project: Path, config: ProjectConfig):
+    config = _enable(config, readme_badges=True)
     readme = project / "README.md"
 
     # nothing written if the README or markers are missing
@@ -129,17 +129,34 @@ def test_readme_badge(project: Path, config: ProjectConfig):
         sync(config, project)
     assert not (project / ".github").exists()
 
-    readme.write_text(f"# Title\n\n{MARKERS}\nText\n")
+    # start marker may follow another badge
+    readme.write_text(f"# Title\n\n[other] {MARKERS}\nText\n")
     assert sync(config, project, check=True) is False
     sync(config, project)
-    url = "https://github.com/me/pkg/actions/workflows/pyprojkit-test.yml"
+    url = "https://github.com/me/pkg/actions/workflows/pyprojkit"
     start, end = MARKERS.splitlines()
     expected = (
-        f"# Title\n\n{start}\n[![CI]({url}/badge.svg?branch=main)]({url})\n{end}\n"
+        f"# Title\n\n[other] {start}\n"
+        f"[![Test]({url}-test.yml/badge.svg?branch=main)]({url}-test.yml)\n"
+        f"[![Release]({url}-release.yml/badge.svg)]({url}-release.yml)\n"
+        f"[![Docs]({url}-docs.yml/badge.svg)]({url}-docs.yml) {end}\n"
         "\nText\n"
     )
     assert readme.read_text() == expected
     assert sync(config, project, check=True) is True
+
+    # only configured workflows have badges
+    assert config.github
+    github = replace(config.github, test_workflow=None, docs_workflow=None)
+    sync(replace(config, github=github), project)
+    assert readme.read_text() == (
+        f"# Title\n\n[other] {start}\n"
+        f"[![Release]({url}-release.yml/badge.svg)]({url}-release.yml) {end}\n"
+        "\nText\n"
+    )
+    github = replace(github, release_workflow=None)
+    sync(replace(config, github=github), project)
+    assert readme.read_text() == f"# Title\n\n[other] {MARKERS}\nText\n"
 
 
 def test_github_config_invalid(config: ProjectConfig):
@@ -185,7 +202,7 @@ def test_skill(config: ProjectConfig):
     assert "## Releases" not in render_skill(no_release)
 
 
-def _enable(config: ProjectConfig, readme_badge: bool = False) -> ProjectConfig:
+def _enable(config: ProjectConfig, readme_badges: bool = False) -> ProjectConfig:
     """
     Enable all workflows.
     """
@@ -194,9 +211,10 @@ def _enable(config: ProjectConfig, readme_badge: bool = False) -> ProjectConfig:
         tools=replace(config.tools, doc=DocConfig(sphinx=SphinxConfig())),
         github=GitHubConfig(
             repo="me/pkg",
-            test_workflow=TestWorkflowConfig(readme_badge=readme_badge),
+            test_workflow=TestWorkflowConfig(),
             release_workflow=ReleaseWorkflowConfig(),
             docs_workflow=DocsWorkflowConfig(),
+            readme_badges=readme_badges,
         ),
     )
 

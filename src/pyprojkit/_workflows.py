@@ -1,5 +1,5 @@
 """
-Rendering of generated GitHub workflows and the README badge block.
+Rendering of generated GitHub workflows and the README badges.
 """
 
 from __future__ import annotations
@@ -101,28 +101,46 @@ def render_workflows(config: ProjectConfig, pyproject: str) -> dict[str, str]:
 
 def render_readme(github: GitHubConfig, text: str) -> str:
     """
-    Replace the content between the badge markers in the given README contents.
+    Replace the content between the badge markers in the given README contents with a
+    badge for each configured workflow.
     """
-    test = github.test_workflow
-    assert test is not None
-
-    # markers must be on their own lines, else markdown following them isn't rendered
+    # markers must end their lines, as markdown following a comment at the start of a
+    # line isn't rendered
     pattern = re.compile(
-        rf"^{re.escape(BADGES_START)}[ \t]*\n(.*?)^{re.escape(BADGES_END)}[ \t]*$",
+        rf"{re.escape(BADGES_START)}[ \t]*\n(.*?){re.escape(BADGES_END)}[ \t]*$",
         re.MULTILINE | re.DOTALL,
     )
     if len(pattern.findall(text)) != 1:
         raise ConfigError(
-            "readme_badge requires README.md to contain the following lines exactly "
-            f"once, where the badge should be inserted:\n{BADGES_START}\n{BADGES_END}"
+            "readme_badges requires README.md to contain the following markers exactly "
+            "once, each at the end of a line, where the badges should be inserted:\n"
+            f"{BADGES_START}\n{BADGES_END}"
         )
 
-    url = f"https://github.com/{github.repo}/actions/workflows/{TEST_WORKFLOW}"
-    # the badge can only be filtered by a specific branch
-    branch = next((b for b in test.branches if not re.search(r"[*?!+\[\]]", b)), None)
+    badges: list[str] = []
+    if test := github.test_workflow:
+        # the badge can only be filtered by a specific branch
+        branch = next(
+            (b for b in test.branches if not re.search(r"[*?!+\[\]]", b)), None
+        )
+        badges.append(_render_badge(github, "Test", TEST_WORKFLOW, branch))
+    if github.release_workflow:
+        badges.append(_render_badge(github, "Release", RELEASE_WORKFLOW))
+    if github.docs_workflow:
+        badges.append(_render_badge(github, "Docs", DOCS_WORKFLOW))
+
+    # a comment at the start of a line would end the paragraph, so the end marker goes
+    # on the same line as the last badge
+    block = f"{BADGES_START}\n" + "\n".join(badges) + (" " if badges else "")
+    return pattern.sub(lambda _: block + BADGES_END, text)
+
+
+def _render_badge(
+    github: GitHubConfig, name: str, workflow: str, branch: str | None = None
+) -> str:
+    url = f"https://github.com/{github.repo}/actions/workflows/{workflow}"
     query = f"?branch={branch}" if branch else ""
-    block = f"{BADGES_START}\n[![CI]({url}/badge.svg{query})]({url})\n{BADGES_END}"
-    return pattern.sub(lambda _: block, text)
+    return f"[![{name}]({url}/badge.svg{query})]({url})"
 
 
 def _get_uv_version(pyproject: str) -> str:

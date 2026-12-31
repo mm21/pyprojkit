@@ -18,7 +18,8 @@ config = ProjectConfig(
     uv_build_backend=True,
     github=GitHubConfig(
         repo="mm21/pyprojkit",
-        test_workflow=TestWorkflowConfig(readme_badge=True),
+        test_workflow=TestWorkflowConfig(),
         release_workflow=ReleaseWorkflowConfig(),
+        readme_badges=True,
     ),
 )

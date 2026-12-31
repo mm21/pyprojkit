@@ -50,12 +50,6 @@ class TestWorkflowConfig:
     Environment variables set for all jobs.
     """
 
-    readme_badge: bool = False
-    """
-    Whether to insert a badge with the workflow's status in `README.md`, between
-    `<!-- pyprojkit-badges-start -->` and `<!-- pyprojkit-badges-end -->` lines.
-    """
-
     overrides: Mapping[str, Any] = field(default_factory=dict)
     """
     Content merged into the generated workflow, for any setting not covered above:
@@ -122,6 +116,14 @@ class GitHubConfig:
     test_workflow: TestWorkflowConfig | None = None
     release_workflow: ReleaseWorkflowConfig | None = None
     docs_workflow: DocsWorkflowConfig | None = None
+
+    readme_badges: bool = False
+    """
+    Whether to insert a status badge for each configured workflow in `README.md`,
+    between `<!-- pyprojkit-badges-start -->` and `<!-- pyprojkit-badges-end -->`, each
+    at the end of a line. To show them inline with other badges, put the start marker on
+    the same line as the preceding badge.
+    """
 
     def __post_init__(self):
         if not _REPO_RE.fullmatch(self.repo):

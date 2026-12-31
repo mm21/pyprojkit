@@ -30,7 +30,7 @@ comments are reserved: don't put them on your own fields.)
 - The generated `pyprojkit-python` agent skill under
   `<skills_dir>/pyprojkit-python/SKILL.md`, overwritten on every sync and removed when
   dropped from the configuration
-- Generated `pyprojkit-*.yml` GitHub workflows, handled likewise, and the badge between
+- Generated `pyprojkit-*.yml` GitHub workflows, handled likewise, and the badges between
   the `pyprojkit-badges` markers in `README.md`, if enabled
 
 On every non-check sync, the lock file is refreshed via the configured workflow tool
@@ -399,15 +399,15 @@ def _iter_workflow_files(
 
 def _render_readme(config: ProjectConfig, root: Path) -> tuple[Path, str, str] | None:
     """
-    Get `(path, current_content, desired_content)` for the README, if it has a managed
-    badge.
+    Get `(path, current_content, desired_content)` for the README, if it has managed
+    badges.
     """
     github = config.github
-    if not (github and github.test_workflow and github.test_workflow.readme_badge):
+    if not (github and github.readme_badges):
         return None
     path = root / "README.md"
     if not path.is_file():
-        raise ConfigError(f"readme_badge requires '{path}'")
+        raise ConfigError(f"readme_badges requires '{path}'")
     text = path.read_text()
     return path, text, render_readme(github, text)
 

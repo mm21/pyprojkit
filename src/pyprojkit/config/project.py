@@ -373,7 +373,7 @@ class ProjectConfig:
 
     github: GitHubConfig | None = None
     """
-    GitHub integration: generated workflows and README badge.
+    GitHub integration: generated workflows and README badges.
     """
 
     def __post_init__(self):
