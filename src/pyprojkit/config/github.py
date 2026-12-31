@@ -63,6 +63,17 @@ class ReleaseWorkflowConfig:
     workflow to be a trusted publisher of the project on PyPI.
     """
 
+    use_deploy_key: bool = False
+    """
+    Whether to push the release commit and tag using a deploy key rather than
+    `GITHUB_TOKEN`. Rulesets can allow deploy keys to bypass them, so this allows
+    requiring status checks on the release branch.
+
+    This only enables use of the key: the private key itself is stored only as a GitHub
+    Actions secret named `PYPROJKIT_DEPLOY_KEY`, and must never be put in
+    `pyprojconf.py`.
+    """
+
     env: Mapping[str, str] = field(default_factory=dict)
     """
     Environment variables set for all jobs.
@@ -72,6 +83,14 @@ class ReleaseWorkflowConfig:
     """
     Content merged into the generated workflow; see `PreflightWorkflowConfig.overrides`.
     """
+
+    def __post_init__(self):
+        # leave the value out of the message, as it may be a key passed by mistake
+        if not isinstance(self.use_deploy_key, bool):
+            raise ConfigError(
+                "use_deploy_key must be True or False; the key itself must only be "
+                "stored as a GitHub Actions secret"
+            )
 
 
 @dataclass(kw_only=True)

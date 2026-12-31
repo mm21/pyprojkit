@@ -12,11 +12,13 @@ they're configured.
 from __future__ import annotations
 
 from ._workflows import (
+    DEPLOY_KEY_SECRET,
     DOCS_WORKFLOW,
     PREFLIGHT_WORKFLOW,
     RELEASE_WORKFLOW,
     WORKFLOWS_DIR,
 )
+from .config.github import GitHubConfig
 from .config.project import ProjectConfig
 
 __all__ = [
@@ -266,12 +268,22 @@ def _render_repo_setup(config: ProjectConfig) -> str | None:
             "   ```"
         )
 
-    release_note = (
-        " Don't also require pull requests or status checks: they'd block the release "
-        "workflow, which pushes directly to the branch."
-        if github.release_workflow
-        else ""
-    )
+    require_preflight = _can_require_preflight(config)
+    if (release := github.release_workflow) is None:
+        release_note = ""
+    elif not release.use_deploy_key:
+        release_note = (
+            " Don't also require pull requests or status checks: they'd block the "
+            "release workflow, which pushes directly to the branch."
+        )
+    else:
+        release_note = (
+            " Don't add a bypass or any other rules to this ruleset. Status checks can "
+            "be required by a separate one which deploy keys can bypass, as the "
+            "release workflow pushes using the deploy key in the "
+            f"`{DEPLOY_KEY_SECRET}` secret"
+            + ("; see the steps below." if require_preflight else ".")
+        )
     steps.append(
         "Protect the default branch from deletion, force pushes, and merge commits, "
         f"unless `gh api repos/{github.repo}/rulesets` shows it already is."
@@ -288,6 +300,9 @@ def _render_repo_setup(config: ProjectConfig) -> str | None:
         "     -f 'rules[][type]=required_linear_history'\n"
         "   ```"
     )
+
+    if require_preflight:
+        steps += _render_preflight_steps(github)
 
     if github.docs_workflow:
         steps.append(
@@ -319,6 +334,73 @@ def _render_repo_setup(config: ProjectConfig) -> str | None:
             *(f"{i}. {step}" for i, step in enumerate(steps, 1)),
         ]
     )
+
+
+def _render_preflight_steps(github: GitHubConfig) -> list[str]:
+    """
+    Render the steps to require the preflight check, while letting the release workflow
+    bypass it.
+    """
+    extra_os = (
+        " The separate `test (<os>)` checks aren't covered by requiring `preflight`."
+        if github.preflight_workflow and github.preflight_workflow.extra_os
+        else ""
+    )
+    return [
+        "Add a deploy key with which the release workflow pushes, unless `gh secret "
+        f"list --repo {github.repo}` shows `{DEPLOY_KEY_SECRET}`. Run this as is: it "
+        "generates the key pair in a temporary directory outside of the repository, "
+        "adds the public key to the repository, stores the private key as a secret via "
+        "stdin, and deletes the directory, even upon failure. Never print the private "
+        "key, pass it as an argument, or write it inside the repository. If it fails "
+        "after adding the public key, delete that using `gh repo deploy-key delete` "
+        "before retrying.\n\n"
+        "   ```bash\n"
+        "   (\n"
+        "     set -e\n"
+        "     dir=$(mktemp -d)\n"
+        "     trap 'rm -rf \"$dir\"' EXIT\n"
+        "     ssh-keygen -q -t ed25519 -N '' -C pyprojkit-release -f \"$dir/key\"\n"
+        '     gh repo deploy-key add "$dir/key.pub" --allow-write \\\n'
+        f"       --title pyprojkit-release --repo {github.repo}\n"
+        f"     gh secret set {DEPLOY_KEY_SECRET} --repo {github.repo} "
+        '< "$dir/key"\n'
+        "   )\n"
+        "   ```",
+        "Only once the previous step succeeded and the generated workflows are on the "
+        "default branch, require the `preflight` check, unless "
+        f"`gh api repos/{github.repo}/rulesets` shows it already is. Tell the user "
+        "that every deploy key with write access can bypass this, and that nobody "
+        "else can push commits directly to the default branch unless they already "
+        f"passed `preflight`, so changes normally go through pull requests.{extra_os}"
+        "\n\n"
+        "   ```bash\n"
+        "   app_id=$(gh api apps/github-actions --jq .id)\n"
+        f"   gh api -X POST repos/{github.repo}/rulesets --input - <<< '{{\n"
+        '     "name": "Require preflight",\n'
+        '     "target": "branch",\n'
+        '     "enforcement": "active",\n'
+        '     "bypass_actors": [\n'
+        '       {"actor_type": "DeployKey", "actor_id": null, "bypass_mode": '
+        '"always"}\n'
+        "     ],\n"
+        '     "conditions": {\n'
+        '       "ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}\n'
+        "     },\n"
+        '     "rules": [\n'
+        "       {\n"
+        '         "type": "required_status_checks",\n'
+        '         "parameters": {\n'
+        '           "strict_required_status_checks_policy": false,\n'
+        '           "required_status_checks": [\n'
+        '             {"context": "preflight", "integration_id": \'"$app_id"\'}\n'
+        "           ]\n"
+        "         }\n"
+        "       }\n"
+        "     ]\n"
+        "   }'\n"
+        "   ```",
+    ]
 
 
 def _render_releases(config: ProjectConfig) -> str | None:
@@ -374,7 +456,13 @@ def _render_releases(config: ProjectConfig) -> str | None:
             "```",
             "",
             f"To release locally instead, run `{release_cmd}{flag}`, with `--bump` or "
-            "`--resume` as needed.",
+            "`--resume` as needed."
+            + (
+                " If the `preflight` check is required, this can't push a new release "
+                "commit, so use the workflow."
+                if _can_require_preflight(config)
+                else ""
+            ),
         ]
     else:
         lines += [
@@ -411,6 +499,21 @@ def _render_conventions() -> str:
             "Python resolves names when code runs, not when it's defined, so helpers "
             "don't need to precede their callers.",
         ]
+    )
+
+
+def _can_require_preflight(config: ProjectConfig) -> bool:
+    """
+    Whether the preflight check can be required on the default branch: it must run for
+    pull requests, and the release workflow must be able to bypass it.
+    """
+    github = config.github
+    return bool(
+        github
+        and github.release_workflow
+        and github.release_workflow.use_deploy_key
+        and github.preflight_workflow
+        and github.preflight_workflow.pull_request
     )
 
 
