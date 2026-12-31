@@ -23,7 +23,6 @@ from pyprojkit import (
 from pyprojkit._workflows import DEFAULT_UV_VERSION, render_workflows
 
 WORKFLOWS_PATH = Path(".github") / "workflows"
-MARKERS = "<!-- pyprojkit-badges-start -->\n<!-- pyprojkit-badges-end -->\n"
 
 
 def test_workflows_sync(project: Path, config: ProjectConfig):
@@ -117,48 +116,6 @@ def test_release_and_docs_workflows(config: ProjectConfig):
     assert docs["jobs"]["deploy"]["environment"]["name"] == "github-pages"
 
 
-def test_readme_badges(project: Path, config: ProjectConfig):
-    config = _enable(config, readme_badges=True)
-    readme = project / "README.md"
-
-    # nothing written if the README or markers are missing
-    with pytest.raises(ConfigError, match="README.md"):
-        sync(config, project)
-    readme.write_text("# Title\n")
-    with pytest.raises(ConfigError, match="pyprojkit-badges-start"):
-        sync(config, project)
-    assert not (project / ".github").exists()
-
-    # start marker may follow another badge
-    readme.write_text(f"# Title\n\n[other] {MARKERS}\nText\n")
-    assert sync(config, project, check=True) is False
-    sync(config, project)
-    url = "https://github.com/me/pkg/actions/workflows/pyprojkit"
-    start, end = MARKERS.splitlines()
-    expected = (
-        f"# Title\n\n[other] {start}\n"
-        f"[![Test]({url}-test.yml/badge.svg?branch=main)]({url}-test.yml)\n"
-        f"[![Release]({url}-release.yml/badge.svg)]({url}-release.yml)\n"
-        f"[![Docs]({url}-docs.yml/badge.svg)]({url}-docs.yml) {end}\n"
-        "\nText\n"
-    )
-    assert readme.read_text() == expected
-    assert sync(config, project, check=True) is True
-
-    # only configured workflows have badges
-    assert config.github
-    github = replace(config.github, test_workflow=None, docs_workflow=None)
-    sync(replace(config, github=github), project)
-    assert readme.read_text() == (
-        f"# Title\n\n[other] {start}\n"
-        f"[![Release]({url}-release.yml/badge.svg)]({url}-release.yml) {end}\n"
-        "\nText\n"
-    )
-    github = replace(github, release_workflow=None)
-    sync(replace(config, github=github), project)
-    assert readme.read_text() == f"# Title\n\n[other] {MARKERS}\nText\n"
-
-
 def test_github_config_invalid(config: ProjectConfig):
     with pytest.raises(ConfigError, match="Invalid GitHub repository"):
         GitHubConfig(repo="https://github.com/me/pkg")
@@ -202,7 +159,7 @@ def test_skill(config: ProjectConfig):
     assert "## Releases" not in render_skill(no_release)
 
 
-def _enable(config: ProjectConfig, readme_badges: bool = False) -> ProjectConfig:
+def _enable(config: ProjectConfig) -> ProjectConfig:
     """
     Enable all workflows.
     """
@@ -214,7 +171,6 @@ def _enable(config: ProjectConfig, readme_badges: bool = False) -> ProjectConfig
             test_workflow=TestWorkflowConfig(),
             release_workflow=ReleaseWorkflowConfig(),
             docs_workflow=DocsWorkflowConfig(),
-            readme_badges=readme_badges,
         ),
     )
 

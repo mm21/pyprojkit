@@ -33,6 +33,6 @@ config = ProjectConfig(
         test_workflow=TestWorkflowConfig(),
         release_workflow=ReleaseWorkflowConfig(),
         docs_workflow=DocsWorkflowConfig(),
-        readme_badges=True,
     ),
+    readme_badges=True,
 )
