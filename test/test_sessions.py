@@ -32,6 +32,7 @@ def test_test_session(project: Path):
         factory.create_test_session()
 
 
-def test_envdir(project: Path):
+def test_options(project: Path):
     NoxFactory()
     assert nox.options.envdir == "__cache__/nox"
+    assert nox.options.default_venv_backend == "uv"

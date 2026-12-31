@@ -45,8 +45,12 @@ class NoxFactory:
     ):
         self._config = config or load_config(root)
         self._registered = set()
-        if (nox_config := self._config.tools.nox) and nox_config.envdir is not None:
-            nox.options.envdir = nox_config.envdir
+        # nox doesn't read its options from pyproject.toml
+        if nox_config := self._config.tools.nox:
+            if nox_config.envdir is not None:
+                nox.options.envdir = nox_config.envdir
+            if nox_config.default_venv_backend is not None:
+                nox.options.default_venv_backend = nox_config.default_venv_backend
 
     def create_test_session(self, *, group: str = "dev") -> Callable[[Session], None]:
         """

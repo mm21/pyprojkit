@@ -105,7 +105,7 @@ def test_test_task_file_dep(project: Path):
     assert get_file_dep() == set()
 
     git("init")
-    write(".gitignore", "ignored/\n")
+    write(".gitignore", "ignored/\n__pycache__/\n")
     write("ignored/file.txt")
     write("test/deleted.py")
     write("badges/tests.svg")
