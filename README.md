@@ -316,6 +316,14 @@ The last release is the closest tag of the form `v<major>.<minor>.<patch>` in th
 | `fix`, `refactor`, `perf`, `build`, any other | patch | patch |
 | Only `chore`, `ci`, `docs`, `style`, `test` | error | error |
 
+To leave a commit out of the release notes, add a `Release-Notes: skip` trailer to its message:
+
+```bash
+git commit -m "refactor: rename section" --trailer "Release-Notes: skip"
+```
+
+This only affects the notes, not the version, and breaking changes are always listed. Commits left out are printed by `doit release` before it asks for confirmation.
+
 ```bash
 doit release --dry-run         # only show the version and notes
 doit release --bump major      # choose the version part to bump, e.g. to go to 1.0

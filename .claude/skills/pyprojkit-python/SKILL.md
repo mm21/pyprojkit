@@ -50,6 +50,8 @@ The version and release notes are derived from commits since the last `v<major>.
 | `fix`, `refactor`, `perf`, `build`, other | patch | patch |
 | Only `chore`, `ci`, `docs`, `style`, `test` | no release | no release |
 
+To leave a commit out of the release notes, end its message with a `Release-Notes: skip` trailer, e.g. `git commit --trailer "Release-Notes: skip"`. Only do so when the user asks. It doesn't affect the version, and breaking changes are always listed.
+
 To release from `main`, which must be clean and pushed:
 
 ```bash

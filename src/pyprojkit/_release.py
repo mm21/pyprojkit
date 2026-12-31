@@ -156,6 +156,11 @@ class Releaser:
 
         notes = self._render_notes(previous, "HEAD", tag, options.github)
         print(f"\nRelease: {previous or '(none)'} -> {tag}\n\n{notes}\n", flush=True)
+        if hidden := self._find_hidden(previous, "HEAD"):
+            print("Left out of release notes:")
+            print(
+                "".join(f"- {sha[:7]} {title}\n" for sha, title in hidden), flush=True
+            )
         if options.dry_run:
             print("Dry run: nothing released")
             return
@@ -419,10 +424,7 @@ class Releaser:
         """
         Determine the version part to bump from commits since the previous release.
         """
-        output = self._cliff(f"{previous}..HEAD", "--offline", "--context")
-        commits: list[dict[str, Any]] = [
-            commit for release in json.loads(output) for commit in release["commits"]
-        ]
+        commits = self._get_commits(previous, "HEAD")
         is_zero = version.startswith("0.")
 
         bumps: set[Bump] = set()
@@ -455,19 +457,61 @@ class Releaser:
         else:
             args.append("--offline")
 
-        if previous:
-            notes = self._cliff(f"{previous}..{ref}", *args, env=env)
-        else:
-            # git-cliff has no way to specify a range from the first commit, so check
-            # out the ref to get its whole history
-            with self._worktree(ref) as source:
-                notes = self._cliff(*args, cwd=source, env=env)
+        for sha, _ in self._find_hidden(previous, ref):
+            args += ["--skip-commit", sha]
+        notes = self._cliff_range(previous, ref, *args, env=env)
+        notes = notes or "No notable changes"
 
         if github and previous:
             assert self._config.github
             url = f"https://github.com/{self._config.github.repo}"
             notes += f"\n\n**Full changelog**: {url}/compare/{previous}...{tag}"
         return notes.strip()
+
+    def _find_hidden(self, previous: str | None, ref: str) -> list[tuple[str, str]]:
+        """
+        Find commits left out of the release notes by a `Release-Notes: skip` trailer,
+        as `(sha, subject)`. Breaking changes are never left out.
+        """
+        fields = "%H%x00%(trailers:key=Release-Notes,valueonly,separator=%x2C)%x00%s"
+        range_ = f"{previous}..{ref}" if previous else ref
+        marked: list[tuple[str, str]] = []
+        for line in self._git("log", f"--format={fields}", range_).splitlines():
+            sha, value, subject = line.split("\0")
+            if value.strip().lower() == "skip":
+                marked.append((sha, subject))
+        if not marked:
+            return []
+
+        commits = self._get_commits(previous, ref)
+        breaking = {commit["id"] for commit in commits if commit.get("breaking")}
+        return [(sha, subject) for sha, subject in marked if sha not in breaking]
+
+    def _get_commits(self, previous: str | None, ref: str) -> list[dict[str, Any]]:
+        """
+        Get commits since the previous release as parsed by git-cliff.
+        """
+        output = self._cliff_range(previous, ref, "--offline", "--context")
+        return [
+            commit for release in json.loads(output) for commit in release["commits"]
+        ]
+
+    def _cliff_range(
+        self,
+        previous: str | None,
+        ref: str,
+        *args: str,
+        env: dict[str, str] | None = None,
+    ) -> str:
+        """
+        Run git-cliff for commits since the previous release, or all if there's none.
+        """
+        if previous:
+            return self._cliff(f"{previous}..{ref}", *args, env=env)
+        # git-cliff has no way to specify a range from the first commit, so check out
+        # the ref to get its whole history
+        with self._worktree(ref) as source:
+            return self._cliff(*args, cwd=source, env=env)
 
     def _cliff(
         self, *args: str, cwd: Path | None = None, env: dict[str, str] | None = None

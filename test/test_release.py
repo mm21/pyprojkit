@@ -218,6 +218,44 @@ def test_first_release(repo: Repo):
     assert notes == "## Features\n\n- Initial (Some Dev)\n"
 
 
+def test_skip_notes(repo: Repo, capsys: pytest.CaptureFixture[str]):
+    trailer = "\n\nRelease-Notes: skip\nCo-Authored-By: Other <other@example.com>"
+    repo.commit(f"fix: hidden{trailer}")
+    repo.commit(f"Hidden unconventional{trailer}")
+    repo.release()
+
+    # version is still bumped
+    path = repo.root / "__out__/release"
+    assert _get_version(repo.root) == "0.1.1"
+    assert (path / "v0.1.1.md").read_text() == "No notable changes\n"
+    out = capsys.readouterr().out
+    sha = repo.git("rev-parse", "--short=7", "HEAD~1")
+    assert f"Left out of release notes:\n- {sha} Hidden unconventional\n- " in out
+
+    # breaking changes are listed regardless, and only trailers are considered
+    repo.commit(f"fix!: break{trailer}")
+    repo.commit("fix: mention\n\nRelease-Notes: skip\n\nMore text.")
+    repo.commit(f"docs: hidden{trailer}")
+    repo.release()
+    assert _get_version(repo.root) == "0.2.0"
+    assert (path / "v0.2.0.md").read_text() == (
+        "## Fixes\n\n- **Breaking:** Break (Some Dev)\n- Mention (Some Dev)\n"
+    )
+
+    # also applies when resuming
+    repo.release(resume="v0.1.1")
+    assert (path / "v0.1.1.md").read_text() == "No notable changes\n"
+
+
+def test_skip_notes_first_release(repo: Repo):
+    repo.git("tag", "--delete", "v0.1.0")
+    repo.git("push", "origin", ":refs/tags/v0.1.0")
+    repo.commit("fix: hidden\n\nRelease-Notes: skip")
+    repo.release()
+    notes = (repo.root / "__out__/release/v0.1.0.md").read_text()
+    assert notes == "## Features\n\n- Initial (Some Dev)\n"
+
+
 def test_dry_run(repo: Repo, capsys: pytest.CaptureFixture[str]):
     repo.commit("feat: thing")
     head = repo.git("rev-parse", "HEAD")
