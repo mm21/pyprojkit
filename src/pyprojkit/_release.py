@@ -35,6 +35,12 @@ LOCK_FILES = ("uv.lock", "poetry.lock")
 
 _TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 _COMMIT_TYPE_RE = re.compile(r"(\w+)")
+_COAUTHOR_RE = re.compile(r"([^<]*)(?:<([^>]*)>)?.*")
+
+_GITHUB_BATCH_SIZE = 100
+"""
+Number of commits for which to get authors in each request to GitHub.
+"""
 
 _UNRELEASED_TYPES = {"chore", "ci", "docs", "style", "test"}
 """
@@ -459,7 +465,22 @@ class Releaser:
 
         for sha, _ in self._find_hidden(previous, ref):
             args += ["--skip-commit", sha]
-        notes = self._cliff_range(previous, ref, *args, env=env)
+
+        # add co-authors to git-cliff's context, then render notes from it
+        context = json.loads(
+            self._cliff_range(previous, ref, *args, "--context", env=env)
+        )
+        commits = [commit for release in context for commit in release["commits"]]
+        authors = self._get_trailer_authors(previous, ref)
+        if github:
+            authors |= self._get_github_authors([commit["id"] for commit in commits])
+        for commit in commits:
+            coauthors = self._find_coauthors(commit, authors.get(commit["id"], []))
+            commit["extra"] = {"coauthors": [str(author) for author in coauthors]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "context.json"
+            path.write_text(json.dumps(context), encoding="utf-8")
+            notes = self._cliff("--offline", "--from-context", str(path))
         notes = notes or "No notable changes"
 
         if github and previous:
@@ -467,6 +488,91 @@ class Releaser:
             url = f"https://github.com/{self._config.github.repo}"
             notes += f"\n\n**Full changelog**: {url}/compare/{previous}...{tag}"
         return notes.strip()
+
+    def _find_coauthors(
+        self, commit: dict[str, Any], authors: list[_Author]
+    ) -> list[_Author]:
+        """
+        Find co-authors to credit for a commit among its authors, listing each person
+        once and leaving out the main author.
+        """
+        main = _Author(
+            name=commit["author"]["name"] or "",
+            email=commit["author"]["email"] or "",
+            username=(commit.get("remote") or {}).get("username"),
+        )
+        people = [main]
+        for author in authors:
+            if any(
+                ignored.lower() in f"{author.name} <{author.email}>".lower()
+                for ignored in self._release.ignored_coauthors
+            ):
+                continue
+            index = next((i for i, p in enumerate(people) if p.is_same(author)), None)
+            if index is None:
+                people.append(author)
+            elif author.username and not people[index].username:
+                people[index] = author
+        return people[1:]
+
+    def _get_trailer_authors(
+        self, previous: str | None, ref: str
+    ) -> dict[str, list[_Author]]:
+        """
+        Get co-authors from `Co-authored-by` trailers by commit.
+        """
+        trailers = "key=Co-authored-by,valueonly,unfold,separator=%x00"
+        range_ = f"{previous}..{ref}" if previous else ref
+        output = self._git("log", f"--format=%H%x00%(trailers:{trailers})", range_)
+        result: dict[str, list[_Author]] = {}
+        for line in output.split("\n"):
+            sha, *values = line.split("\0")
+            matches = [_COAUTHOR_RE.fullmatch(value.strip()) for value in values]
+            result[sha] = [
+                _Author(name=match[1].strip(), email=(match[2] or "").strip())
+                for match in matches
+                if match and match[1].strip()
+            ]
+        return result
+
+    def _get_github_authors(self, shas: list[str]) -> dict[str, list[_Author]]:
+        """
+        Get all authors from GitHub by commit, leaving out commits it doesn't have.
+        """
+        assert self._config.github
+        owner, name = self._config.github.repo.split("/")
+        fields = (
+            "... on Commit { authors(first: 100) "
+            "{ nodes { name email user { login } } } }"
+        )
+        result: dict[str, list[_Author]] = {}
+        for start in range(0, len(shas), _GITHUB_BATCH_SIZE):
+            objects = " ".join(
+                f'_{sha}: object(oid: "{sha}") {{ {fields} }}'
+                for sha in shas[start : start + _GITHUB_BATCH_SIZE]
+            )
+            query = (
+                "query($owner: String!, $name: String!) "
+                f"{{ repository(owner: $owner, name: $name) {{ {objects} }} }}"
+            )
+            output = _capture(
+                [
+                    *("gh", "api", "graphql", "--raw-field", f"query={query}"),
+                    *("--raw-field", f"owner={owner}", "--raw-field", f"name={name}"),
+                ],
+                self._root,
+            )
+            for key, commit in json.loads(output)["data"]["repository"].items():
+                if commit:
+                    result[key[1:]] = [
+                        _Author(
+                            name=node["name"] or "",
+                            email=node["email"] or "",
+                            username=(node["user"] or {}).get("login"),
+                        )
+                        for node in commit["authors"]["nodes"]
+                    ]
+        return result
 
     def _find_hidden(self, previous: str | None, ref: str) -> list[tuple[str, str]]:
         """
@@ -531,6 +637,34 @@ class Releaser:
         except ReleaseError:
             return False
         return True
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Author:
+    """
+    Author or co-author of a commit.
+    """
+
+    name: str
+    email: str
+    username: str | None = None
+    """
+    GitHub username, if known.
+    """
+
+    def __str__(self) -> str:
+        return f"@{self.username}" if self.username else self.name
+
+    def is_same(self, other: _Author) -> bool:
+        """
+        Whether both are the same person, who may use multiple emails.
+        """
+        if self.username and other.username:
+            return self.username.lower() == other.username.lower()
+        return any(
+            a and a.lower() == b.lower()
+            for a, b in ((self.email, other.email), (self.name, other.name))
+        )
 
 
 class _PushUnknownError(ReleaseError):

@@ -324,6 +324,14 @@ git commit -m "refactor: rename section" --trailer "Release-Notes: skip"
 
 This only affects the notes, not the version, and breaking changes are always listed. Commits left out are printed by `doit release` before it asks for confirmation.
 
+Each line of the notes credits the commit's author, followed by any co-authors from `Co-authored-by` trailers, e.g. `Add command (#12; @alice, @bob)`. AI tools and bots are left out of the co-authors by default. To leave out others, extend `ReleaseConfig.ignored_coauthors`, which is matched against `Name <email>`, ignoring case:
+
+```python
+ReleaseConfig(
+    ignored_coauthors=(*ReleaseConfig.ignored_coauthors, "<ci@example.com>"),
+)
+```
+
 ```bash
 doit release --dry-run         # only show the version and notes
 doit release --bump major      # choose the version part to bump, e.g. to go to 1.0
@@ -332,7 +340,7 @@ doit release --resume v0.9.2   # finish the release with the given tag
 
 A failure before the push undoes the commit and tag. After it, the release can be finished by resuming it, which skips steps already done; while the release commit is the latest on the branch, simply rerunning `doit release` does so.
 
-Without `--github`, nothing depends on GitHub: contributors are credited by git author name, and notes are written to `__out__/release/`. With it, they're credited by username, which requires the [GitHub CLI](https://cli.github.com) to be logged in.
+Without `--github`, nothing depends on GitHub: contributors are credited by the names in commits, and notes are written to `__out__/release/`. With it, they're credited by GitHub username, or by name if they have no matching account, which requires the [GitHub CLI](https://cli.github.com) to be logged in.
 
 ## GitHub integration
 

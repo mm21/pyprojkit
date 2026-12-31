@@ -8,24 +8,21 @@ body = """
 {% set title = commit.message | split(pat="\n") | first | trim %}\
 {% set author = commit.author.name | default(value="") %}\
 {% if commit.remote.username %}{% set author = "@" ~ commit.remote.username %}{% endif %}\
+{# added by the `release` task #}\
+{% if commit.extra.coauthors %}\
+{% set coauthors = commit.extra.coauthors | join(sep=", ") %}\
+{% set author = author ~ ", " ~ coauthors %}\
+{% endif %}\
 {% if commit.remote.pr_number %}\
 {% set pr = "#" ~ commit.remote.pr_number %}\
 {# already in the title of squashed commits #}\
 {% set title = title | replace(from=" (" ~ pr ~ ")", to="") %}\
-{% set author = pr ~ ", " ~ author %}\
+{% if author %}{% set author = pr ~ "; " ~ author %}{% else %}{% set author = pr %}{% endif %}\
 {% endif %}\
 - {% if commit.breaking %}**Breaking:** {% endif %}{% if commit.scope %}**{{ commit.scope }}:** {% endif %}\
 {{ title | upper_first }}{% if author %} ({{ author }}){% endif %}\
 {% endfor %}
 {% endfor %}
-{% set newcomers = github.contributors | filter(attribute="is_first_time", value=true) %}
-{% if previous.version and newcomers | length > 0 %}
-## New contributors
-{% for contributor in newcomers %}
-- @{{ contributor.username }} made their first contribution\
-{% if contributor.pr_number %} in #{{ contributor.pr_number }}{% endif %}\
-{% endfor %}
-{% endif %}
 """
 
 [git]

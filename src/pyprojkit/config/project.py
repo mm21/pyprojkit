@@ -196,6 +196,25 @@ class ReleaseConfig(BaseConfig):
     Branch from which releases are made.
     """
 
+    ignored_coauthors: tuple[str, ...] = (
+        "[bot]",
+        "<noreply@anthropic.com>",
+        "<noreply@openai.com>",
+        "<codex@openai.com>",
+        "<cursoragent@cursor.com>",
+        "<gemini@google.com>",
+        "<gemini-code-assist@google.com>",
+        "<noreply@google.com>",
+        "+Copilot@users.noreply.github.com>",
+        "@aider.chat>",
+    )
+    """
+    Co-authors to leave out of release notes, by default AI tools and bots: those for
+    which `Name <email>` contains any of these strings, ignoring case. Doesn't apply to
+    a commit's main author. To extend the default, pass
+    `(*ReleaseConfig.ignored_coauthors, ...)`.
+    """
+
     @classmethod
     def create_recommended(cls) -> Self:
         return cls()

@@ -268,6 +268,10 @@ def _render_releases(config: ProjectConfig) -> str | None:
         "skip\"`. Only do so when the user asks. It doesn't affect the version, and "
         "breaking changes are always listed.",
         "",
+        "Release notes credit co-authors from `Co-authored-by` trailers, so keep those "
+        "of contributors when squashing or rewording commits. AI tools and bots are left "
+        "out of the notes automatically.",
+        "",
         f"To release from `{tools.release.branch}`, which must be clean and pushed:",
         "",
     ]

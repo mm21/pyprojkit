@@ -52,6 +52,8 @@ The version and release notes are derived from commits since the last `v<major>.
 
 To leave a commit out of the release notes, end its message with a `Release-Notes: skip` trailer, e.g. `git commit --trailer "Release-Notes: skip"`. Only do so when the user asks. It doesn't affect the version, and breaking changes are always listed.
 
+Release notes credit co-authors from `Co-authored-by` trailers, so keep those of contributors when squashing or rewording commits. AI tools and bots are left out of the notes automatically.
+
 To release from `main`, which must be clean and pushed:
 
 ```bash

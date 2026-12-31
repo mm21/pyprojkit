@@ -1,3 +1,5 @@
+import json
+import re
 import subprocess
 import sys
 from dataclasses import replace
@@ -14,6 +16,7 @@ from pyprojkit import (
     DocsWorkflowConfig,
     GitHubConfig,
     ProjectConfig,
+    ReleaseConfig,
     SphinxConfig,
     TaskFactory,
     _release,
@@ -40,6 +43,19 @@ class Repo:
         self.checks_error: str | None = None
         self.checks_run = 0
         self.built_version = ""
+        self.github_prs: dict[str, int] = {}
+        """
+        Pull request numbers by commit subject.
+        """
+        self.github_users: dict[str, str] = {}
+        """
+        GitHub usernames by email.
+        """
+        self.github_missing: set[str] = set()
+        """
+        Subjects of commits which GitHub doesn't have.
+        """
+        self.github_batches: list[int] = []
 
         capture = _release._capture
 
@@ -49,11 +65,14 @@ class Repo:
             if cmd[0] == "gh":
                 if cmd[1:3] == ["release", "view"] and not self.has_github_release:
                     raise ReleaseError("release not found")
+                if cmd[1:3] == ["api", "graphql"]:
+                    return self._query_authors(cmd)
                 return "token"
             if "--github-repo" in cmd:
                 # don't access network
                 index = cmd.index("--github-repo")
                 cmd = [*cmd[:index], *cmd[index + 2 :], "--offline"]
+                return self._add_github(capture(cmd, cwd, env))
             return capture(cmd, cwd, env)
 
         mp.setattr(_release, "_capture", fake_capture)
@@ -84,6 +103,56 @@ class Repo:
         Get recorded commands as their first two or three words.
         """
         return [" ".join(cmd[: 3 if cmd[0] == "gh" else 2]) for cmd in self.cmds]
+
+    def notes(self, version: str) -> str:
+        return (self.root / f"__out__/release/v{version}.md").read_text()
+
+    def enable_github(self):
+        self.config = replace(self.config, github=GitHubConfig(repo="me/pkg"))
+
+    def _add_github(self, output: str) -> str:
+        """
+        Add what git-cliff gets from GitHub to its context.
+        """
+        context = json.loads(output)
+        for release in context:
+            for commit in release["commits"]:
+                subject = commit["raw_message"].split("\n")[0]
+                commit["remote"] = commit["github"] = {
+                    **commit["github"],
+                    "username": self.github_users.get(commit["author"]["email"]),
+                    "pr_number": self.github_prs.get(subject),
+                }
+            release["github"]["contributors"] = [
+                {**commit["remote"], "is_first_time": True}
+                for commit in release["commits"]
+            ]
+        return json.dumps(context)
+
+    def _query_authors(self, cmd: list[str]) -> str:
+        """
+        Respond to a query for authors as GitHub does.
+        """
+        assert "owner=me" in cmd and "name=pkg" in cmd
+        query = next(arg for arg in cmd if arg.startswith("query="))
+        objects = re.findall(r'(\w+): object\(oid: "(\w+)"\)', query)
+        self.github_batches.append(len(objects))
+        result: dict[str, object] = {}
+        for alias, sha in objects:
+            message = self.git("log", "-1", "--format=%an <%ae>%n%B", sha)
+            if message.split("\n")[1] in self.github_missing:
+                result[alias] = None
+                continue
+            people = [message.split("\n")[0]]
+            people += re.findall(r"(?im)^co-authored-by: (.*)$", message)
+            nodes: list[dict[str, object]] = []
+            for person in people:
+                name, email = person.rstrip(">").split(" <")
+                login = self.github_users.get(email)
+                user = {"login": login} if login else None
+                nodes.append({"name": name, "email": email, "user": user})
+            result[alias] = {"authors": {"nodes": nodes}}
+        return json.dumps({"data": {"repository": result}})
 
     def _run_checks(self) -> str | None:
         self.checks_run += 1
@@ -239,7 +308,7 @@ def test_skip_notes(repo: Repo, capsys: pytest.CaptureFixture[str]):
     repo.release()
     assert _get_version(repo.root) == "0.2.0"
     assert (path / "v0.2.0.md").read_text() == (
-        "## Fixes\n\n- **Breaking:** Break (Some Dev)\n- Mention (Some Dev)\n"
+        "## Fixes\n\n- **Breaking:** Break (Some Dev, Other)\n- Mention (Some Dev)\n"
     )
 
     # also applies when resuming
@@ -426,6 +495,100 @@ def test_github(repo: Repo):
     repo.has_github_release = True
     repo.release(github=True)
     assert repo.names() == ["uv build", "uv publish", "gh workflow run"]
+
+
+def test_coauthors(repo: Repo):
+    repo.commit(
+        "feat: many\n\nCo-authored-by: Alice <alice@example.com>\n"
+        "CO-AUTHORED-BY: Bob <bob@example.com>\n"
+        "co-authored-by: ALICE <alice@other.com>\n"
+        "Co-authored-by: Robert <BOB@example.com>\n"
+        "Co-authored-by: No Email"
+    )
+    repo.commit(
+        "feat: main only\n\nCo-authored-by: Some Dev <other@example.com>\n"
+        "Co-authored-by: Dev <dev@example.com>"
+    )
+    repo.commit(
+        "feat: ignored\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>\n"
+        "Co-authored-by: dependabot[bot] <1+dependabot[bot]@users.noreply.github.com>\n"
+        "Co-authored-by: Copilot <1+Copilot@users.noreply.github.com>\n"
+        "Co-authored-by: Carol <carol@example.com>"
+    )
+    repo.commit("feat: not a trailer\n\nCo-authored-by: A <a@b.c>\n\nMore text.")
+    repo.commit(
+        "feat: hidden\n\nRelease-Notes: skip\nCo-authored-by: Bob <bob@example.com>"
+    )
+    repo.release()
+    assert repo.notes("0.1.1") == (
+        "## Features\n\n"
+        "- Many (Some Dev, Alice, Bob, No Email)\n"
+        "- Main only (Some Dev)\n"
+        "- Ignored (Some Dev, Carol)\n"
+        "- Not a trailer (Some Dev)\n"
+    )
+    assert not repo.github_batches
+
+
+def test_coauthors_first_release(repo: Repo):
+    repo.git("tag", "--delete", "v0.1.0")
+    repo.git("push", "origin", ":refs/tags/v0.1.0")
+    repo.commit("fix: thing\n\nCo-authored-by: Alice <alice@example.com>")
+    repo.release()
+    assert "- Thing (Some Dev, Alice)\n" in repo.notes("0.1.0")
+
+
+def test_ignored_coauthors(repo: Repo):
+    ignored = ("CAROL@", "some dev")
+    release = ReleaseConfig(ignored_coauthors=ignored)
+    repo.config = replace(
+        repo.config, tools=replace(repo.config.tools, release=release)
+    )
+    # main author is listed even if ignored
+    repo.commit(
+        "feat: thing\n\nCo-authored-by: Claude <noreply@anthropic.com>\n"
+        "Co-authored-by: Carol <carol@example.com>"
+    )
+    repo.release()
+    assert repo.notes("0.1.1") == "## Features\n\n- Thing (Some Dev, Claude)\n"
+
+
+def test_coauthors_github(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(_release, "_GITHUB_BATCH_SIZE", 2)
+    repo.enable_github()
+    repo.github_users = {
+        "dev@example.com": "alice",
+        "alice@other.com": "alice",
+        "bob@example.com": "bob",
+        "noreply@anthropic.com": "claude",
+    }
+    bob = "Co-authored-by: Bob <bob@example.com>"
+    repo.github_prs = {"feat: both (#12)": 12, "feat: single": 13}
+    repo.github_missing = {"feat: missing"}
+    repo.commit(f"feat: both (#12)\n\n{bob}")
+    repo.commit(f"feat: no pr\n\n{bob}")
+    repo.commit(
+        "feat: single\n\nCo-authored-by: Other Name <alice@other.com>\n"
+        "Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>"
+    )
+    # linked account is preferred for the same person
+    repo.commit(
+        f"feat: emails\n\nCo-authored-by: Bob <bob@old.com>\n{bob}\n"
+        "Co-authored-by: Carol <carol@example.com>"
+    )
+    repo.commit(f"feat: missing\n\n{bob}")
+    repo.commit(f"feat: hidden\n\nRelease-Notes: skip\n{bob}")
+    repo.release(github=True)
+    assert repo.notes("0.1.1") == (
+        "## Features\n\n"
+        "- Both (#12; @alice, @bob)\n"
+        "- No pr (@alice, @bob)\n"
+        "- Single (#13; @alice)\n"
+        "- Emails (@alice, @bob, Carol)\n"
+        "- Missing (@alice, Bob)\n\n"
+        "**Full changelog**: https://github.com/me/pkg/compare/v0.1.0...v0.1.1\n"
+    )
+    assert repo.github_batches == [2, 2, 1]
 
 
 def test_release_task(repo: Repo, monkeypatch: pytest.MonkeyPatch):
