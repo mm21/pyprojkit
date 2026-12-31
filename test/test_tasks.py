@@ -81,6 +81,47 @@ def test_test_task(project: Path):
     assert str(Path("__out__/test/junit.xml")) in " ".join(pytest_cmd)
 
 
+def test_test_task_file_dep(project: Path):
+    """
+    Test task depends on all files not ignored by git, besides generated ones.
+    """
+
+    def git(*args: str):
+        subprocess.run(["git", *args], cwd=project, check=True, capture_output=True)
+
+    def get_file_dep() -> set[str]:
+        return set(TaskFactory().create_test_task()().file_dep)
+
+    def write(name: str, content: str = ""):
+        path = project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    # not a git repo: no dependencies, so the task always runs
+    assert get_file_dep() == set()
+
+    git("init")
+    write(".gitignore", "ignored/\n")
+    write("ignored/file.txt")
+    write("test/deleted.py")
+    write("badges/tests.svg")
+    git("add", ".")
+    (project / "test/deleted.py").unlink()
+
+    # untracked, with generated files not ignored
+    write("test/data/untracked é.json")
+    write("__cache__/.coverage")
+    write("__out__/test/junit.xml")
+
+    assert get_file_dep() == {
+        ".gitignore",
+        "pyproject.toml",
+        "pyprojconf.py",
+        "src/fixture_pkg/__init__.py",
+        "test/data/untracked é.json",
+    }
+
+
 def test_badges_task(project: Path):
     task = TaskFactory().create_badges_task()()
     assert task.name == "badges"

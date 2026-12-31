@@ -260,6 +260,8 @@ or all at once: `globals().update(factory.create_all_tasks())`, which creates ev
 | `analysis` | Run mypy (with HTML/cobertura reports) and pyright (opt-in) on the project's code paths |
 | `preflight` | Run every enabled step (see below) |
 
+The `test` task depends on all tracked and untracked project files which aren't ignored by git (besides `__cache__/`, `__out__/`, and `badges/`), so it's skipped if nothing changed since the last successful run, including when run as a dependency of `badges`. Outside of a git repository, it always runs. Use `doit -a test` to run it regardless.
+
 The `preflight` task runs every enabled step in order — sync, init, format, analysis, test, badges, nox — continuing past failures, then fails once listing the failed steps. It's meant to be used by developers and CI alike:
 
 ```bash

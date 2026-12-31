@@ -24,6 +24,7 @@ import contextlib
 import difflib
 import os
 import shutil
+import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -191,6 +192,33 @@ def _has_python_files(path: Path) -> bool:
     return any(p.suffix in (".py", ".pyi") for p in path.rglob("*"))
 
 
+def _get_project_files(root: Path) -> list[str]:
+    """
+    Get all tracked and untracked files in the project which aren't ignored by git,
+    relative to the given root.
+
+    Excludes paths written by tasks, as badges are normally tracked and the others may
+    not be ignored.
+
+    :return: Files, or empty list if not in a git repository
+    """
+    cmd = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    try:
+        result = subprocess.run(cmd, cwd=root, capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return []
+
+    generated = (_paths.CACHE_PATH, _paths.OUT_PATH, _paths.BADGES_PATH)
+    files = {Path(os.fsdecode(f)) for f in result.stdout.split(b"\0") if f}
+    return sorted(
+        str(file)
+        for file in files
+        # tracked files may have been deleted
+        if (root / file).is_file()
+        and not any(file.is_relative_to(g) for g in generated)
+    )
+
+
 def _normalize_svg(path: Path | str):
     """
     Rewrite SVG with attributes sorted, as genbadge doesn't order them
@@ -272,6 +300,10 @@ class TaskFactory:
     def create_test_task(self) -> TaskCreator:
         """
         Create `test` task which runs pytest and generates coverage reports.
+
+        The task depends on all project files not ignored by git, so it's skipped if
+        nothing changed since the last successful run. Outside of a git repository, it
+        always runs.
         """
         self._require(self._config.tools.test, "tools.test")
 
@@ -298,7 +330,7 @@ class TaskFactory:
                     str(_paths.COV_XML_PATH),
                     str(_paths.JUNIT_PATH),
                 ],
-                file_dep=[],
+                file_dep=_get_project_files(self._root),
                 clean=[(cleanup_dir, [_paths.TESTS_PATH])],
                 doc="Run pytest and generate coverage reports",
             )
