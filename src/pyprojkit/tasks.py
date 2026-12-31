@@ -261,6 +261,24 @@ def _get_project_files(root: Path) -> list[str]:
     )
 
 
+def _write_coverage_badge(xml_path: Path, badge_path: Path):
+    """
+    Write badge with the total coverage rounded down to a whole percent, so that 100%
+    means everything is covered.
+    """
+    # only installed with the `test` extra
+    from genbadge import Badge
+    from genbadge.utils_coverage import get_color, get_coverage_stats
+
+    stats: Any = get_coverage_stats(str(xml_path))  # attributes are untyped
+    covered = stats.lines_covered + stats.branches_covered
+    valid = stats.lines_valid + stats.branches_valid
+    percent = 100 * covered // valid if valid else 0
+
+    badge = Badge("coverage", f"{percent}%", get_color(stats))
+    badge.write_to(badge_path, use_shields=True)
+
+
 def _normalize_svg(path: Path | str):
     """
     Rewrite SVG with attributes sorted, as genbadge doesn't order them
@@ -386,20 +404,14 @@ class TaskFactory:
         self._require(self._config.tools.test, "tools.test")
 
         def task_badges() -> Task:
-            args = [
-                "genbadge",
-                "coverage",
-                "-i",
-                str(_paths.COV_XML_PATH),
-                "-o",
-                str(_paths.COV_BADGE_PATH),
-            ]
-
             return Task(
                 "badges",
                 actions=[
                     (create_folder, [_paths.BADGES_PATH]),
-                    (run, (args,)),
+                    (
+                        _write_coverage_badge,
+                        [_paths.COV_XML_PATH, _paths.COV_BADGE_PATH],
+                    ),
                     (_normalize_svg, [_paths.COV_BADGE_PATH]),
                 ],
                 targets=[str(_paths.COV_BADGE_PATH)],

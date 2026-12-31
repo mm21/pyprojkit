@@ -10,6 +10,7 @@ from doit.action import PythonAction
 from doit.exceptions import TaskFailed
 from doit.loader import load_tasks
 from doit.task import Task
+from genbadge import Badge
 
 from pyprojkit import (
     AnalysisConfig,
@@ -133,6 +134,40 @@ def test_badges_task(project: Path):
     assert task.file_dep == {"__out__/test/cov/coverage.xml"}
 
 
+@pytest.mark.parametrize(
+    ("lines", "branches", "text"),
+    [
+        ((1999, 2000), (0, 0), "99%"),  # not rounded up
+        ((2000, 2000), (0, 0), "100%"),
+        ((2000, 2000), (999, 1000), "99%"),
+        ((29, 100), (0, 0), "29%"),  # exact despite 0.29 * 100 < 29
+        ((0, 0), (0, 0), "0%"),
+    ],
+)
+def test_coverage_badge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lines: tuple[int, int],
+    branches: tuple[int, int],
+    text: str,
+):
+    # render locally instead of using shields.io
+    as_svg = Badge.as_svg
+    monkeypatch.setattr(Badge, "as_svg", lambda self, use_shields: as_svg(self))
+
+    def format_attrs(name: tuple[str, str], covered: int, valid: int) -> str:
+        rate = covered / valid if valid else 0
+        return f'{name[0]}-rate="{rate}" {name[1]}-covered="{covered}" {name[1]}-valid="{valid}"'
+
+    xml_path, badge_path = tmp_path / "coverage.xml", tmp_path / "cov.svg"
+    xml_path.write_text(
+        f'<coverage complexity="0" {format_attrs(("line", "lines"), *lines)} '
+        f'{format_attrs(("branch", "branches"), *branches)}/>'
+    )
+    tasks._write_coverage_badge(xml_path, badge_path)
+    assert f">{text}<" in badge_path.read_text()
+
+
 def test_publish_task(project: Path):
     task = TaskFactory().create_publish_task()()
     assert task.name == "publish"
@@ -205,6 +240,11 @@ def test_preflight_task(
     # record commands instead of running them, failing format and pytest
     cmds = _fake_run(monkeypatch, fail={"isort", "pytest"})
     monkeypatch.setattr(tasks, "sync", lambda *_: None)
+    monkeypatch.setattr(
+        tasks,
+        "_write_coverage_badge",
+        lambda *_: cmds.append(("genbadge", Path.cwd())),
+    )
     monkeypatch.setattr(tasks, "_normalize_svg", lambda _: None)
 
     task_creator = TaskFactory(config=_enable_all(config)).create_preflight_task()
@@ -268,19 +308,20 @@ def test_preflight_check(
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("<results/>")
 
-    def write_badge(cmd: list[str]):
+    def write_badge(xml_path: Path, badge_path: Path):
         # reads results from the test step
-        assert Path(cmd[cmd.index("-i") + 1]).is_file()
-        Path(cmd[cmd.index("-o") + 1]).write_text("<svg/>")
+        assert xml_path.is_file()
+        badge_path.write_text("<svg/>")
+        cmds.append(("genbadge", Path.cwd()))
 
     cmds = _fake_run(
         monkeypatch,
         effects={
             "black": format_init,
             "pytest": write_results,
-            "genbadge": write_badge,
         },
     )
+    monkeypatch.setattr(tasks, "_write_coverage_badge", write_badge)
     monkeypatch.setattr(tasks, "_normalize_svg", lambda _: None)
     task_creator = TaskFactory(config=_enable_all(config)).create_preflight_task()
     stale_path = Path(".github/workflows/pyprojkit-old.yml")

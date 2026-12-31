@@ -290,7 +290,7 @@ or all at once: `globals().update(factory.create_all_tasks())`, which creates ev
 | `sync` | Update `pyproject.toml` from `pyprojconf.py` |
 | `format` | Run the configured formatter chain over the project |
 | `test` | Run pytest with coverage (HTML + XML) and JUnit output |
-| `badges` | Generate coverage badge via genbadge |
+| `badges` | Generate coverage badge via genbadge, rounded down to a whole percent |
 | `publish` | Build and publish via uv (output dir is cleaned first, so stale artifacts are never published) |
 | `init` | Generate `__init__.py` files via mkinit |
 | `release` | Bump version, tag, publish, and generate release notes (see [Releases](#releases)) |
