@@ -38,6 +38,40 @@ Generated in `.github/workflows` from `ProjectConfig.github`; don't edit them by
 - `pyprojkit-release.yml`: makes a release; see below.
 - `pyprojkit-docs.yml`: builds docs and deploys them to GitHub Pages. Triggered by releases; to redeploy without one, run `gh workflow run pyprojkit-docs.yml -f ref=<tag>`.
 
+## Initial repo setup
+
+One-time setup of the GitHub repository, which requires admin access to it. These change the repository's settings, so only run them when the user asks:
+
+1. Only allow squash merging, so that each pull request becomes one commit whose message is the pull request's title, which must then be a Conventional Commit:
+
+   ```bash
+   gh api -X PATCH repos/mm21/pyprojkit \
+     -F allow_squash_merge=true \
+     -F allow_merge_commit=false \
+     -F allow_rebase_merge=false \
+     -f squash_merge_commit_title=PR_TITLE \
+     -f squash_merge_commit_message=PR_BODY
+   ```
+2. Protect the default branch from deletion, force pushes, and merge commits, unless `gh api repos/mm21/pyprojkit/rulesets` shows it already is. Don't also require pull requests or status checks: they'd block the release workflow, which pushes directly to the branch.
+
+   ```bash
+   gh api -X POST repos/mm21/pyprojkit/rulesets \
+     -f name='Protect default branch' \
+     -f target=branch \
+     -f enforcement=active \
+     -f 'conditions[ref_name][include][]=~DEFAULT_BRANCH' \
+     -F 'conditions[ref_name][exclude][]' \
+     -f 'rules[][type]=deletion' \
+     -f 'rules[][type]=non_fast_forward' \
+     -f 'rules[][type]=required_linear_history'
+   ```
+3. Enable GitHub Pages, deployed by GitHub Actions. If Pages is already enabled, use `-X PUT` instead to change its source:
+
+   ```bash
+   gh api -X POST repos/mm21/pyprojkit/pages -f build_type=workflow
+   ```
+4. Ask the user to add a trusted publisher on PyPI, which can't be done from the command line: in the project's publishing settings, or as a pending publisher at <https://pypi.org/manage/account/publishing/> if the project isn't on PyPI yet. Owner: `mm21`, repository: `pyprojkit`, workflow: `pyprojkit-release.yml`, environment: leave blank.
+
 ## Releases
 
 Only make a release when the user explicitly asks for one: published versions can't be reused. Never bump the version in `pyproject.toml`, create release tags, or publish by hand.

@@ -5,7 +5,8 @@ Generation of the `pyprojkit-python` agent skill, in the
 The skill tells agents about the project's workflow: when doit is enabled, each enabled
 task (init, format, analysis, test) becomes a step to run before finishing a task, so
 the skill always matches the tools actually configured. Likewise, it describes how to
-make releases and the generated GitHub workflows if they're configured.
+make releases, the generated GitHub workflows, and the repository setup they need if
+they're configured.
 """
 
 from __future__ import annotations
@@ -51,6 +52,9 @@ def render_skill(config: ProjectConfig) -> str:
 
     if github := _render_github(config):
         sections.append(github)
+
+    if setup := _render_repo_setup(config):
+        sections.append(setup)
 
     if releases := _render_releases(config):
         sections.append(releases)
@@ -231,6 +235,88 @@ def _render_github(config: ProjectConfig) -> str | None:
             "`overrides`.",
             "",
             *lines,
+        ]
+    )
+
+
+def _render_repo_setup(config: ProjectConfig) -> str | None:
+    """
+    Render the setup steps needed by the enabled features; keep in sync with "Initial
+    repo setup" in the README.
+    """
+    github = config.github
+    if github is None:
+        return None
+
+    tools = config.tools
+    steps: list[str] = []
+
+    if tools.doit and tools.release:
+        steps.append(
+            "Only allow squash merging, so that each pull request becomes one commit "
+            "whose message is the pull request's title, which must then be a "
+            "Conventional Commit:\n\n"
+            "   ```bash\n"
+            f"   gh api -X PATCH repos/{github.repo} \\\n"
+            "     -F allow_squash_merge=true \\\n"
+            "     -F allow_merge_commit=false \\\n"
+            "     -F allow_rebase_merge=false \\\n"
+            "     -f squash_merge_commit_title=PR_TITLE \\\n"
+            "     -f squash_merge_commit_message=PR_BODY\n"
+            "   ```"
+        )
+
+    release_note = (
+        " Don't also require pull requests or status checks: they'd block the release "
+        "workflow, which pushes directly to the branch."
+        if github.release_workflow
+        else ""
+    )
+    steps.append(
+        "Protect the default branch from deletion, force pushes, and merge commits, "
+        f"unless `gh api repos/{github.repo}/rulesets` shows it already is."
+        f"{release_note}\n\n"
+        "   ```bash\n"
+        f"   gh api -X POST repos/{github.repo}/rulesets \\\n"
+        "     -f name='Protect default branch' \\\n"
+        "     -f target=branch \\\n"
+        "     -f enforcement=active \\\n"
+        "     -f 'conditions[ref_name][include][]=~DEFAULT_BRANCH' \\\n"
+        "     -F 'conditions[ref_name][exclude][]' \\\n"
+        "     -f 'rules[][type]=deletion' \\\n"
+        "     -f 'rules[][type]=non_fast_forward' \\\n"
+        "     -f 'rules[][type]=required_linear_history'\n"
+        "   ```"
+    )
+
+    if github.docs_workflow:
+        steps.append(
+            "Enable GitHub Pages, deployed by GitHub Actions. If Pages is already "
+            "enabled, use `-X PUT` instead to change its source:\n\n"
+            "   ```bash\n"
+            f"   gh api -X POST repos/{github.repo}/pages -f build_type=workflow\n"
+            "   ```"
+        )
+
+    if github.release_workflow and tools.publish:
+        owner, name = github.repo.split("/")
+        steps.append(
+            "Ask the user to add a trusted publisher on PyPI, which can't be done from "
+            "the command line: in the project's publishing settings, or as a pending "
+            "publisher at <https://pypi.org/manage/account/publishing/> if the project "
+            f"isn't on PyPI yet. Owner: `{owner}`, repository: `{name}`, workflow: "
+            f"`{RELEASE_WORKFLOW}`, environment: leave blank."
+        )
+
+    return "\n".join(
+        [
+            "## Initial repo setup",
+            "",
+            "One-time setup of the GitHub repository, which requires admin access to "
+            "it. These change the repository's settings, so only run them when the "
+            "user asks:",
+            "",
+            *(f"{i}. {step}" for i, step in enumerate(steps, 1)),
         ]
     )
 

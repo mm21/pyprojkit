@@ -178,6 +178,45 @@ def test_skill(config: ProjectConfig):
     assert "## Releases" not in render_skill(no_release)
 
 
+def test_skill_repo_setup(config: ProjectConfig):
+    squash = "gh api -X PATCH repos/me/pkg "
+    pages = "gh api -X POST repos/me/pkg/pages -f build_type=workflow"
+    publisher = "Owner: `me`, repository: `pkg`, workflow: `pyprojkit-release.yml`"
+    protect = "gh api -X POST repos/me/pkg/rulesets "
+    no_checks = "Don't also require pull requests or status checks"
+
+    def check(config: ProjectConfig, *expected: str):
+        content = render_skill(config)
+        assert ("## Initial repo setup" in content) is bool(expected)
+        for step in (squash, protect, pages, publisher):
+            assert (step in content) is (step in expected)
+        for i in range(1, len(expected) + 1):
+            assert f"\n{i}. " in content.split("## Initial repo setup")[1]
+        assert (no_checks in content) is bool(
+            config.github and config.github.release_workflow
+        )
+
+    github = GitHubConfig(repo="me/pkg")
+    release = replace(github, release_workflow=ReleaseWorkflowConfig())
+    docs = replace(github, docs_workflow=DocsWorkflowConfig())
+    tools = replace(config.tools, doc=DocConfig(sphinx=SphinxConfig()))
+    assert tools.release and tools.publish
+
+    check(config)
+    check(replace(config, github=github), squash, protect)
+    check(replace(config, github=release), squash, protect, publisher)
+    check(
+        replace(config, github=release, tools=replace(tools, publish=None)),
+        squash,
+        protect,
+    )
+    check(replace(config, github=docs, tools=tools), squash, protect, pages)
+    check(
+        replace(config, github=docs, tools=replace(tools, release=None)), protect, pages
+    )
+    check(replace(config, github=github, tools=replace(tools, release=None)), protect)
+
+
 def _enable(config: ProjectConfig) -> ProjectConfig:
     """
     Enable all workflows.
