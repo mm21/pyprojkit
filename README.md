@@ -387,7 +387,7 @@ github = GitHubConfig(
 ```
 
 - `pyprojkit-preflight.yml` runs `doit preflight --check` upon push and for pull requests, i.e. the same checks as a release, and just the tests on any `extra_os`
-- `pyprojkit-release.yml` runs `doit release --github` when triggered manually
+- `pyprojkit-release.yml` runs `doit release --github` when triggered manually; with `ReleaseWorkflowConfig(use_deploy_key=True)`, it pushes using a [deploy key](#add-a-deploy-key), which allows [requiring the preflight check](#require-the-preflight-check)
 - `pyprojkit-docs.yml` builds documentation and deploys it to GitHub Pages, triggered by `doit release --github` or manually
 
 Anything without a dedicated option can be set via `overrides`, which is merged into the generated workflow. Like the agent skill, these files are overwritten on sync and removed when dropped from the configuration. The `pyprojkit-` prefix is reserved: sync removes any `pyprojkit-*.yml` workflow it doesn't generate, such as those from older versions of pyprojkit. Actions are pinned by commit, and uv to the minimum version allowed by the `uv_build` requirement (or `GitHubConfig.uv_version`), so new releases of them don't break existing workflows.
@@ -410,6 +410,8 @@ Some features need one-time setup of the repository, using the [GitHub CLI](http
 | --- | --- |
 | [Only allow squash merging](#only-allow-squash-merging) (recommended) | `ToolsConfig.release` |
 | [Protect the default branch](#protect-the-default-branch) (recommended) | `ProjectConfig.github` |
+| [Add a deploy key](#add-a-deploy-key) | `ReleaseWorkflowConfig.use_deploy_key` |
+| [Require the preflight check](#require-the-preflight-check) (optional) | `ReleaseWorkflowConfig.use_deploy_key` and `PreflightWorkflowConfig.pull_request` |
 | [Enable GitHub Pages](#enable-github-pages) | `GitHubConfig.docs_workflow` |
 | [Add a trusted publisher on PyPI](#add-a-trusted-publisher-on-pypi) | `GitHubConfig.release_workflow` and `ToolsConfig.publish` |
 
@@ -444,7 +446,71 @@ gh api -X POST "repos/{owner}/{repo}/rulesets" \
   -f 'rules[][type]=required_linear_history'
 ```
 
-Commits can still be pushed directly, as done by the release workflow. Requiring pull requests or status checks would block it, unless it's allowed to bypass them. Private repositories need a paid GitHub plan for this.
+Commits can still be pushed directly, as done by the release workflow. Don't add status checks or required pull requests to this ruleset, as they'd block that workflow. To require the preflight check, set `ReleaseWorkflowConfig.use_deploy_key` and use a [separate ruleset](#require-the-preflight-check) which the workflow can bypass. Private repositories need a paid GitHub plan for rulesets.
+
+#### Add a deploy key
+
+With `ReleaseWorkflowConfig(use_deploy_key=True)`, the release workflow pushes over SSH using a deploy key instead of `GITHUB_TOKEN`, as rulesets can let deploy keys bypass them. The private key is stored only as a GitHub Actions secret named `PYPROJKIT_DEPLOY_KEY`; never put it in `pyprojconf.py` or anywhere else in the repository. The workflow fails right away if the secret is missing.
+
+```bash
+(
+  set -e
+
+  # 1. generate a key pair in a new temporary directory outside of the repository,
+  #    which is deleted at the end, even upon failure (step 4)
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  ssh-keygen -q -t ed25519 -N '' -C pyprojkit-release -f "$dir/key"
+
+  # 2. add the public key
+  gh repo deploy-key add "$dir/key.pub" --allow-write --title pyprojkit-release
+
+  # 3. store the private key, passed via stdin so it's never in arguments or output
+  gh secret set PYPROJKIT_DEPLOY_KEY < "$dir/key"
+
+  # 4. the temporary directory is deleted here
+)
+```
+
+If this fails after adding the public key, delete that using `gh repo deploy-key list` and `gh repo deploy-key delete` before retrying. GitHub also removes the key if you revoke the GitHub CLI's access to your account, in which case repeat these steps.
+
+Unlike pushes made with `GITHUB_TOKEN`, those made with a deploy key trigger workflows. The preflight workflow therefore also runs on the release commit, which is harmless: it only has read access, and doesn't trigger a release. Check any workflows of your own which run upon pushing to the branch or a tag.
+
+#### Require the preflight check
+
+Do this only after [adding the deploy key](#add-a-deploy-key) and pushing the generated workflows to the default branch. It adds a separate ruleset, "Require preflight", which requires the `preflight` job to have passed for a commit before the default branch can be updated to it, but lets deploy keys bypass this:
+
+```bash
+app_id=$(gh api apps/github-actions --jq .id)
+gh api -X POST "repos/{owner}/{repo}/rulesets" --input - <<< '{
+  "name": "Require preflight",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [
+    {"actor_type": "DeployKey", "actor_id": null, "bypass_mode": "always"}
+  ],
+  "conditions": {
+    "ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}
+  },
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "required_status_checks": [
+          {"context": "preflight", "integration_id": '"$app_id"'}
+        ]
+      }
+    }
+  ]
+}'
+```
+
+The ID is that of the GitHub Actions app, so that the check can't be satisfied by a status reported by anything else.
+
+- The bypass applies to every deploy key with write access to the repository, not just this one.
+- Commits can no longer be pushed directly to the default branch unless they already passed `preflight`, so changes normally go through pull requests. This also applies to admins, and to running `doit release` locally, which can't push its release commit: use the release workflow instead.
+- With `PreflightWorkflowConfig.extra_os`, the separate `test (<os>)` checks aren't covered by requiring `preflight`.
 
 #### Enable GitHub Pages
 

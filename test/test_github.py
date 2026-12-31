@@ -1,3 +1,7 @@
+import json
+import os
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -133,6 +137,64 @@ def test_release_and_docs_workflows(config: ProjectConfig):
     assert docs["jobs"]["deploy"]["environment"]["name"] == "github-pages"
 
 
+def test_release_workflow_deploy_key(config: ProjectConfig):
+    def load(**kwargs: Any) -> tuple[str, dict[str, Any]]:
+        workflows = {"release_workflow": ReleaseWorkflowConfig(**kwargs)}
+        name = "pyprojkit-release.yml"
+        return _render(config, **workflows)[name], _load(config, **workflows)[name]
+
+    default_text, default = load()
+    assert load(use_deploy_key=False)[0] == default_text
+    assert "secrets." not in default_text and "ssh-key" not in default_text
+
+    _, workflow = load(use_deploy_key=True)
+    secret = "${{ secrets.PYPROJKIT_DEPLOY_KEY }}"
+    check, checkout, *others = workflow["jobs"]["release"]["steps"]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"] == {"fetch-depth": 0, "ssh-key": secret}
+    assert check["env"] == {"DEPLOY_KEY": secret}
+    assert "${{" not in check["run"]
+
+    # everything else is the same, including permissions and GH_TOKEN
+    default_checkout, *default_others = default["jobs"]["release"]["steps"]
+    assert others == default_others
+    assert others[-1]["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert default_checkout["with"] == {"fetch-depth": 0}
+    workflow["jobs"] = default["jobs"]
+    assert workflow == default
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires bash")
+def test_deploy_key_check(config: ProjectConfig):
+    workflow = _load(
+        config, release_workflow=ReleaseWorkflowConfig(use_deploy_key=True)
+    )
+    script = workflow["pyprojkit-release.yml"]["jobs"]["release"]["steps"][0]["run"]
+
+    def run(key: str) -> tuple[int, str]:
+        result = subprocess.run(
+            ["bash", "-e", "-c", script],
+            env={**os.environ, "DEPLOY_KEY": key},
+            capture_output=True,
+            text=True,
+        )
+        return result.returncode, result.stdout + result.stderr
+
+    code, output = run("")
+    assert code == 1
+    assert output.startswith("::error::Secret PYPROJKIT_DEPLOY_KEY is missing")
+    assert len(output.splitlines()) == 1
+    # never prints the key
+    assert run("dummy\nkey") == (0, "")
+
+
+@pytest.mark.parametrize("value", ["dummy-key", "", 1, None])
+def test_deploy_key_invalid(value: Any):
+    with pytest.raises(ConfigError, match="must be True or False") as exc_info:
+        ReleaseWorkflowConfig(use_deploy_key=value)
+    assert "dummy-key" not in str(exc_info.value)
+
+
 def test_github_config_invalid(config: ProjectConfig):
     with pytest.raises(ConfigError, match="Invalid GitHub repository"):
         GitHubConfig(repo="https://github.com/me/pkg")
@@ -215,6 +277,64 @@ def test_skill_repo_setup(config: ProjectConfig):
         replace(config, github=docs, tools=replace(tools, release=None)), protect, pages
     )
     check(replace(config, github=github, tools=replace(tools, release=None)), protect)
+
+
+def test_skill_require_preflight(config: ProjectConfig):
+    no_checks = "Don't also require pull requests or status checks"
+    bypass = "a separate one which deploy keys can bypass"
+    local = "this can't push a new release commit"
+    extra_os = "`test (<os>)` checks aren't covered"
+    add_key = "gh repo deploy-key add "
+    set_secret = 'gh secret set PYPROJKIT_DEPLOY_KEY --repo me/pkg < "$dir/key"'
+    ruleset = '"name": "Require preflight"'
+
+    def render(
+        use_deploy_key: bool, preflight: PreflightWorkflowConfig | None = None
+    ) -> str:
+        github = GitHubConfig(
+            repo="me/pkg",
+            preflight_workflow=preflight,
+            release_workflow=ReleaseWorkflowConfig(use_deploy_key=use_deploy_key),
+        )
+        return render_skill(replace(config, github=github))
+
+    content = render(True, PreflightWorkflowConfig())
+    steps = [content.index(step) for step in (add_key, set_secret, ruleset)]
+    assert steps == sorted(steps)
+    assert bypass in content and local in content
+    assert no_checks not in content and extra_os not in content
+    assert extra_os in render(True, PreflightWorkflowConfig(extra_os=("macos-latest",)))
+
+    # request is valid once the app's ID is filled in
+    body = content.split("--input - <<< '")[1].split("}'\n")[0] + "}"
+    request = json.loads(body.replace("'\"$app_id\"'", "123"))
+    assert request["bypass_actors"] == [
+        {"actor_type": "DeployKey", "actor_id": None, "bypass_mode": "always"}
+    ]
+    assert request["conditions"]["ref_name"]["include"] == ["~DEFAULT_BRANCH"]
+    assert request["rules"] == [
+        {
+            "type": "required_status_checks",
+            "parameters": {
+                "strict_required_status_checks_policy": False,
+                "required_status_checks": [
+                    {"context": "preflight", "integration_id": 123}
+                ],
+            },
+        }
+    ]
+
+    # steps need both the deploy key and the check to run for pull requests
+    for use_deploy_key, preflight in (
+        (True, None),
+        (True, PreflightWorkflowConfig(pull_request=False)),
+        (False, PreflightWorkflowConfig()),
+    ):
+        content = render(use_deploy_key, preflight)
+        for text in (add_key, set_secret, ruleset, local):
+            assert text not in content
+        assert (bypass in content) is use_deploy_key
+        assert (no_checks in content) is not use_deploy_key
 
 
 def _enable(config: ProjectConfig) -> ProjectConfig:
