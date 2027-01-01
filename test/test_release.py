@@ -1,9 +1,12 @@
+import io
 import json
 import re
 import subprocess
 import sys
 from dataclasses import replace
+from email.message import Message
 from pathlib import Path
+from urllib.error import HTTPError
 
 import pytest
 from doit.action import PythonAction
@@ -18,7 +21,9 @@ from pyprojkit import (
     ReleaseConfig,
     SphinxConfig,
     TaskFactory,
+    ToolsConfig,
     _release,
+    sync,
 )
 from pyprojkit._release import ReleaseError, ReleaseOptions, Releaser
 
@@ -368,9 +373,36 @@ def test_preconditions(repo: Repo):
     assert not repo.cmds and repo.remote_tags() == ["v0.1.0"]
 
 
-def test_confirm(repo: Repo, monkeypatch: pytest.MonkeyPatch):
-    import io
+def test_existing_tag(repo: Repo):
+    """
+    Nothing is released if the tag exists outside of the branch's history.
+    """
+    repo.git("switch", "--create", "other")
+    repo.commit("feat: other", push=False)
+    repo.git("tag", "v0.1.1")
+    repo.git("switch", "main")
+    repo.commit("feat: thing")
+    with pytest.raises(ReleaseError, match="Tag v0.1.1 already exists"):
+        repo.release()
+    assert not repo.checks_run and not repo.cmds
 
+
+def test_changed_during_checks(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    repo.commit("feat: thing")
+    monkeypatch.setattr(repo, "_run_checks", (repo.root / "new").touch)
+    with pytest.raises(ReleaseError, match="changed while running checks"):
+        repo.release()
+    assert not repo.cmds and repo.remote_tags() == ["v0.1.0"]
+
+
+@pytest.mark.parametrize("version", [None, "1.0", "1.0.0rc1"])
+def test_invalid_version(version: str | None):
+    line = f'version = "{version}"\n' if version else ""
+    with pytest.raises(ReleaseError, match=f"<patch>, got: {version!r}"):
+        _release._get_version(f'[project]\nname = "pkg"\n{line}')
+
+
+def test_confirm(repo: Repo, monkeypatch: pytest.MonkeyPatch):
     repo.commit("feat: thing")
     for answer in ("n\n", "\n", ""):
         monkeypatch.setattr(sys, "stdin", io.StringIO(answer))
@@ -404,6 +436,51 @@ def test_undo(repo: Repo, reason: str):
     assert repo.git("tag") == "v0.1.0"
     assert repo.remote_tags() == ["v0.1.0"]
     assert "uv publish" not in repo.names()
+
+
+@pytest.mark.parametrize("reachable", [True, False])
+def test_push_interrupted(repo: Repo, monkeypatch: pytest.MonkeyPatch, reachable: bool):
+    """
+    If pushing fails after the remote was updated, the release is finished, or kept
+    locally if the remote can't be checked.
+    """
+    repo.commit("feat: thing")
+    capture = _release._capture
+    pushed = False
+
+    def fake_capture(
+        cmd: list[str], cwd: Path, env: dict[str, str] | None = None
+    ) -> str:
+        nonlocal pushed
+        if pushed and not reachable and "ls-remote" in cmd:
+            raise ReleaseError("unreachable")
+        result = capture(cmd, cwd, env)
+        if "push" in cmd:
+            pushed = True
+            raise ReleaseError("connection lost")
+        return result
+
+    monkeypatch.setattr(_release, "_capture", fake_capture)
+    if reachable:
+        repo.release()
+        assert repo.names() == ["uv build", "uv publish"]
+    else:
+        with pytest.raises(ReleaseError, match="check whether v0.1.1 was pushed") as e:
+            repo.release()
+        assert "connection lost" in str(e.value)
+        assert repo.names() == ["uv build"]
+
+    # not undone
+    assert "v0.1.1" in repo.remote_tags()
+    assert repo.git("rev-parse", "HEAD") == repo.git("rev-parse", "v0.1.1^{}")
+    assert _get_version(repo.root) == "0.1.1"
+
+
+def test_no_artifacts(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    repo.commit("feat: thing")
+    monkeypatch.setattr(_release, "run", lambda cmd: Path(cmd[4]).mkdir(parents=True))
+    with pytest.raises(ReleaseError, match="No build artifacts in"):
+        repo.release()
 
 
 def test_undo_lock_failure(repo: Repo, monkeypatch: pytest.MonkeyPatch):
@@ -459,6 +536,56 @@ def test_resume(repo: Repo):
         repo.release(resume="main")
     with pytest.raises(ReleaseError, match="doesn't exist"):
         repo.release(resume="v9.9.9")
+
+
+def test_resume_dry_run(repo: Repo, capsys: pytest.CaptureFixture[str]):
+    repo.release(resume="v0.1.0", dry_run=True)
+    assert capsys.readouterr().out == (
+        "\nResuming release: v0.1.0\nDry run: nothing released\n"
+    )
+    assert not repo.cmds and not (repo.root / "__out__").exists()
+
+
+def test_get_published(monkeypatch: pytest.MonkeyPatch):
+    urls: list[str] = []
+    response: bytes | int = b""
+
+    def urlopen(url: str, timeout: float) -> io.BytesIO:
+        urls.append(url)
+        if isinstance(response, int):
+            raise HTTPError(url, response, "error", Message(), None)
+        return io.BytesIO(response)
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+
+    response = b'{"urls": [{"filename": "pkg.whl"}, {"filename": "pkg.tar.gz"}]}'
+    assert _release._get_published("pkg", "0.1.0") == {"pkg.whl", "pkg.tar.gz"}
+    assert urls == ["https://pypi.org/pypi/pkg/0.1.0/json"]
+
+    # version doesn't exist yet
+    response = 404
+    assert _release._get_published("pkg", "0.1.0") == set()
+
+    # unknown whether it's published
+    response = 503
+    with pytest.raises(HTTPError):
+        _release._get_published("pkg", "0.1.0")
+
+
+@pytest.mark.parametrize(
+    ("cmd", "message"),
+    [
+        ("git-cliff", r"^git-cliff not found; install pyprojkit\[release\]$"),
+        ("gh", "^gh not found$"),
+    ],
+)
+def test_missing_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cmd: str, message: str
+):
+    monkeypatch.setattr(_release, "get_env", lambda: {"PATH": str(tmp_path)})
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(ReleaseError, match=message):
+        _release._capture([cmd], tmp_path)
 
 
 def test_github(repo: Repo):
@@ -608,6 +735,35 @@ def test_release_task(repo: Repo, monkeypatch: pytest.MonkeyPatch):
     minimal = replace(repo.config, tools=replace(repo.config.tools, release=None))
     with pytest.raises(ConfigError, match="tools.release"):
         TaskFactory(config=minimal).create_release_task()
+
+
+def test_release_task_checks(repo: Repo):
+    """
+    The task runs `preflight --check` before releasing, also without publishing.
+    """
+    config = replace(repo.config, tools=ToolsConfig(release=ReleaseConfig()))
+    repo.commit("feat: thing")
+
+    def release() -> object:
+        task = TaskFactory(config=config).create_release_task()(yes=True)
+        action = task.actions[0]
+        assert isinstance(action, PythonAction)
+        return action.py_callable(*action.args)
+
+    result = release()
+    assert isinstance(result, TaskFailed)
+    assert "check: would change pyproject.toml" in str(result.message)
+    assert repo.remote_tags() == ["v0.1.0"]
+
+    sync(config, repo.root)
+    repo.git("add", ".")
+    repo.commit("chore: sync")
+    assert release() is None
+    assert repo.remote_tags() == ["v0.1.0", "v0.1.1"]
+
+    # nothing is built, including when resuming
+    assert release() is None
+    assert not repo.cmds
 
 
 def _get_version(root: Path) -> str:

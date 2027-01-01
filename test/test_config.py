@@ -1,5 +1,6 @@
 from dataclasses import fields, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -25,6 +26,8 @@ from pyprojkit import (
     ToolsConfig,
     create_recommended_tools,
 )
+from pyprojkit.config.base import BaseToolConfig
+from pyprojkit.config.tools import MypyConfig, PyrightConfig
 
 
 def test_python_versions():
@@ -317,3 +320,36 @@ def test_pinned_patch_release_out_of_range(
             requires_python=requires,
             pinned_python=PythonVersions(3, (13, 13), patch_overrides=overrides),
         )
+
+
+def test_python_version_set_empty():
+    with pytest.raises(ValueError, match="At least one"):
+        PythonVersionSet(())
+
+
+def test_recommended_isort(config: ProjectConfig):
+    """
+    Isort's recommended settings are compatible with black.
+    """
+    assert IsortConfig.create_recommended().to_toml(config) == {
+        "profile": "black",
+        "quiet": True,
+    }
+
+
+@pytest.mark.parametrize(
+    ("tool", "pinned"),
+    [
+        (BlackConfig(), {"target-version": ["py312", "py313"]}),
+        (MypyConfig(), {"python_version": "3.12"}),
+        (PyrightConfig(), {"pythonVersion": "3.12"}),
+    ],
+)
+def test_tool_python_version(
+    config: ProjectConfig, tool: BaseToolConfig, pinned: dict[str, Any]
+):
+    """
+    Tools target the pinned Python versions, or use their own default without any.
+    """
+    assert tool.to_toml(config) == pinned
+    assert tool.to_toml(replace(config, pinned_python=None)) == {}

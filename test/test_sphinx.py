@@ -69,6 +69,7 @@ build/docpkg/docpkg
 
 {py:obj}`docpkg.Model` {py:obj}`Renamed` {py:obj}`docpkg.Model.size`
 {py:obj}`docpkg.missing` {py:obj}`docpkg.unknown.name`
+{doc}`Package page <build/docpkg/docpkg>`
 """,
 }
 
@@ -76,9 +77,7 @@ build/docpkg/docpkg
 @pytest.fixture(scope="module")
 def html(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("docs")
-    for name, content in FILES.items():
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(content)
+    _write_files(root)
 
     # as installed by sync
     assets = root / "doc" / "_static" / "pyprojkit"
@@ -104,9 +103,7 @@ def test_assets(html: Path):
 
 def test_assets_not_installed(tmp_path: Path):
     doc = tmp_path / "doc"
-    for name, content in FILES.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(content)
+    _write_files(tmp_path)
 
     assert build_main(["-T", "-W", str(doc), str(tmp_path / "html")]) == 0
     assert "pyprojkit.css" not in (tmp_path / "html" / "index.html").read_text()
@@ -182,6 +179,8 @@ def test_refs(html: Path):
     assert links.count("docpkg.models.Model") == 2
     assert links.count("docpkg.models.Model.size") == 1
     assert "docpkg.unknown.name" in index
+    # other types of references aren't affected
+    assert re.search(r'href="build/docpkg/docpkg\.html"><[^>]*>Package page<', index)
 
 
 def test_signatures(html: Path):
@@ -222,3 +221,63 @@ def test_titles(html: Path):
         r'toctree-l2"><a[^>]*docpkg\.models\.html"><code[^>]*><span[^>]*>models<',
         package,
     )
+
+
+def test_options(tmp_path: Path):
+    """
+    Options of autodoc2 which affect modules are respected.
+    """
+    pages = _build_pages(
+        tmp_path,
+        """\
+autodoc2_no_index = True
+autodoc2_deprecated_module_regexes = [r"docpkg\\.funcs"]
+autodoc2_hidden_regexes = [r"docpkg\\.star"]
+autodoc2_docstring_parser_regexes = [(r"docpkg\\.models.*", "rst")]
+""",
+    )
+    module = "```{py:module} docpkg"
+    assert f"{module}.models\n:noindex:\n```" in pages["docpkg.models"]
+    assert f"{module}.funcs\n:noindex:\n:deprecated:\n```" in pages["docpkg.funcs"]
+
+    # hidden modules aren't in any toctree
+    orphan = "---\norphan: true\n---\n"
+    assert pages["docpkg.star"].startswith(orphan)
+    assert not pages["docpkg.models"].startswith(orphan)
+    assert "docpkg.star" not in pages["docpkg"]
+
+    docstring = "```{autodoc2-docstring} docpkg"
+    assert f"{docstring}.models\n:parser: rst\n" in pages["docpkg.models"]
+    assert f"{docstring}.funcs\n:allowtitles:\n" in pages["docpkg.funcs"]
+
+
+def test_no_docstrings(tmp_path: Path):
+    """
+    Symbols are still listed in indexes if docstrings aren't shown.
+    """
+    pages = _build_pages(tmp_path, 'autodoc2_docstrings = "none"\n')
+    assert (
+        "* - {py:obj}`Model <docpkg.models.Model>`\n"
+        "  - {py:mod}`models <docpkg.models>`\n  -\n"
+    ) in pages["docpkg"]
+    assert not any("autodoc2-docstring" in page for page in pages.values())
+
+
+def _build_pages(root: Path, conf: str) -> dict[str, str]:
+    """
+    Build with settings added to `conf.py` and get the generated pages by module.
+    """
+    _write_files(root)
+    with (root / "doc" / "conf.py").open("a") as f:
+        f.write(conf)
+    assert build_main(["-T", "-W", str(root / "doc"), str(root / "html")]) == 0
+    return {
+        path.stem: path.read_text()
+        for path in (root / "doc" / "build" / "docpkg").glob("*.md")
+    }
+
+
+def _write_files(root: Path):
+    for name, content in FILES.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(content)

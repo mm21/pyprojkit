@@ -1,5 +1,6 @@
 import contextlib
 import io
+import runpy
 import sys
 from collections.abc import Iterator
 from dataclasses import replace
@@ -15,6 +16,7 @@ from pyprojkit import (
     AnalysisConfig,
     ConfigError,
     FormattingConfig,
+    PackageSpec,
     ProjectConfig,
     PythonVersions,
     ToolsConfig,
@@ -138,6 +140,26 @@ version = "0.1.0"
     # dropped version classifier takes its (legacy) managed marker with it
     assert "3.11" not in new
     assert "managed by pyprojkit" not in new
+    assert render(config, new) == new
+
+
+def test_classifier_comments_trailing(config: ProjectConfig):
+    """
+    Comments after the last remaining classifier are kept at the end.
+    """
+    text = """\
+[project]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Programming Language :: Python :: 3.11"  # oldest version
+  # add more here
+]
+name = "fixture-pkg"
+version = "0.1.0"
+"""
+    new = render(config, text)
+    assert '3.13"  # pyprojkit-managed\n  # oldest version\n  # add more here\n]' in new
+    assert "3.11" not in new
     assert render(config, new) == new
 
 
@@ -285,6 +307,40 @@ def test_purge_prunes_empty_parents(project: Path, config: ProjectConfig):
     tool = _get_table(doc, "tool")
     assert "pytest" not in tool
     assert "coverage" not in tool
+
+
+def test_purge_split_table(project: Path, config: ProjectConfig):
+    """
+    A dropped tool's tables are purged even if they aren't adjacent.
+    """
+    marker = "# pyprojkit-managed"
+    path = project / "pyproject.toml"
+    path.write_text(
+        f"""\
+{path.read_text()}
+[tool.ruff]
+cache-dir = "__cache__/ruff"  {marker}
+
+[tool.other]
+keep = true
+
+[tool.ruff.lint]
+select = ["I"]  {marker}
+"""
+    )
+    sync(replace(config, tools=ToolsConfig()), project)
+    tool = _get_table(tomlkit.parse(path.read_text()), "tool")
+    assert tool.unwrap() == {"custom": {"keep": True}, "other": {"keep": True}}
+
+
+def test_missing_project_table(config: ProjectConfig):
+    with pytest.raises(ConfigError, match=r"no \[project\] table"):
+        render(config, "[tool.custom]\nkeep = true\n")
+
+
+def test_missing_pyproject(tmp_path: Path, config: ProjectConfig):
+    with pytest.raises(ConfigError, match="pyproject.toml' not found"):
+        sync(config, tmp_path)
 
 
 def test_purge_keeps_user_fields(project: Path, config: ProjectConfig):
@@ -484,6 +540,16 @@ def test_skill_content(config: ProjectConfig):
     assert "pyprojkit-tracked" in render_skill(replace(config, uv_build_backend=True))
 
 
+def test_skill_packages(config: ProjectConfig):
+    packages = ("fixture_pkg", PackageSpec("other", source_path="lib"))
+    content = render_skill(replace(config, packages=packages))
+    assert (
+        "- The project's packages live in:\n"
+        "  - `fixture_pkg`: `src/fixture_pkg`\n"
+        "  - `other`: `lib/other`\n"
+    ) in content
+
+
 def test_check_reports_all_drift(project: Path, config: ProjectConfig):
     sync(config, project)
 
@@ -512,6 +578,18 @@ def test_cli_no_conf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.chdir(tmp_path)
     with _quiet():
         assert main(["sync"]) == 2
+
+
+def test_cli_module(project: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    The CLI can be run as a module, exiting with its return code.
+    """
+    monkeypatch.setattr(sys, "argv", ["pyprojkit", "sync", "--check"])
+    # run a new copy, leaving the imported one alone
+    monkeypatch.delitem(sys.modules, "pyprojkit.cli")
+    with _quiet(), pytest.raises(SystemExit) as e:
+        runpy.run_module("pyprojkit.cli", run_name="__main__")
+    assert e.value.code == 1
 
 
 @contextlib.contextmanager
@@ -701,6 +779,43 @@ def test_uv_build_backend(
     assert list(build_system()["requires"]) == ["uv_build>=1.2.3,<2.0.0"]
 
 
+@pytest.mark.parametrize("spec", ["", ">=0.11.6", ">=0.11.6,<=0.12"])
+def test_uv_build_unbounded(
+    project: Path, config: ProjectConfig, monkeypatch: pytest.MonkeyPatch, spec: str
+):
+    """
+    A requirement without an exclusive upper bound covers any newer uv.
+    """
+    monkeypatch.setattr(
+        sys.modules["pyprojkit.sync"], "_get_uv_version", lambda: (0, 13, 5)
+    )
+    path = project / "pyproject.toml"
+    path.write_text(path.read_text().replace(">=0.11.6,<0.12.0", spec))
+    sync(replace(config, uv_build_backend=True), project)
+    build_system = _get_table(tomlkit.parse(path.read_text()), "build-system")
+    assert build_system.unwrap()["requires"] == [f"uv_build{spec}"]
+
+
 def test_get_uv_version():
     major, minor, patch = _get_uv_version()
     assert major >= 0 and minor >= 0 and patch >= 0
+
+
+@pytest.mark.parametrize(
+    ("script", "message"),
+    [
+        (None, "Failed to get uv version"),
+        ("exit 1", "Failed to get uv version"),
+        ("echo uv unknown", "Failed to parse uv version: 'uv unknown"),
+    ],
+)
+def test_get_uv_version_invalid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str | None, message: str
+):
+    if script is not None:
+        path = tmp_path / "uv"
+        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(ConfigError, match=message):
+        _get_uv_version()
