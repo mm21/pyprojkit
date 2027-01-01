@@ -1,6 +1,8 @@
 # PyProjKit
 
-Development workflow toolkit for Python projects.
+<!-- pyprojkit-description-start -->
+Development workflow toolkit for Python projects
+<!-- pyprojkit-description-end -->
 
 Issue reports and suggestions are welcome at: <https://github.com/mm21/pyprojkit/issues>
 

@@ -48,7 +48,7 @@ def test_pins_override_and_missing():
 
 def test_default_minimal():
     tools = ToolsConfig()
-    assert all(getattr(tools, f.name) is None for f in fields(tools))
+    assert not any(getattr(tools, f.name) for f in fields(tools))
     assert AnalysisConfig() == AnalysisConfig(mypy=None, pyright=None)
     assert DocConfig() == DocConfig(mkinit=None, sphinx=None)
     assert FormattingConfig().formatters == ()

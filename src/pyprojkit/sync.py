@@ -7,6 +7,7 @@ Managed content:
 - A header comment at the top of `pyproject.toml` noting it is managed (in part) by
   pyprojkit
 - `project.requires-python`
+- `project.description`, if enabled and configured
 - Python version classifiers (`Programming Language :: Python :: 3[.X]`) and, if the
   project is typed, `Typing :: Typed`; managed classifiers are marked with an inline
   `# pyprojkit-managed` comment and removed when dropped from the configuration. Other
@@ -33,6 +34,8 @@ comments are reserved: don't put them on your own fields.)
 - Generated `pyprojkit-*.yml` GitHub workflows, handled likewise; any others matching
   this pattern are removed
 - Content between `pyprojkit-*` markers in `README.md`, if enabled
+- The project's description between `pyprojkit-description-*` markers in documentation
+  pages
 
 On every non-check sync, the lock file is refreshed via the configured workflow tool
 (`uv lock` or `poetry lock`), so manual edits to `pyproject.toml` are picked up too.
@@ -60,7 +63,7 @@ import tomlkit
 from tomlkit import TOMLDocument
 from tomlkit.items import AoT, Null, Table
 
-from ._readme import render_readme
+from ._readme import render_pages, render_readme
 from ._run import run
 from ._workflows import (
     WORKFLOWS_DIR,
@@ -134,6 +137,8 @@ def render(config: ProjectConfig, text: str) -> str:
 
     fields = compute_managed_fields(config)
     fields["project"] = {"requires-python": config.requires_python.specifier}
+    if config.tools.project_metadata:
+        _add_metadata_fields(project, fields, config)
 
     # marked fields, plus every field of tables listed in the legacy
     # [tool.pyprojkit].managed bookkeeping (those tables were fully owned)
@@ -174,8 +179,8 @@ def sync(
 
     old = path.read_text()
     new = render(config, old)
-    # rendered up front, so nothing is written if the README is invalid
-    readme = _render_readme(config, root_path, new)
+    # rendered up front, so nothing is written if the README or a page is invalid
+    pages = _render_markdown(config, root_path, new)
 
     if old != new:
         if check:
@@ -202,14 +207,14 @@ def sync(
             else:
                 version_path.write_text(version)
 
-    if readme is not None:
-        readme_path, old_readme, new_readme = readme
-        if old_readme != new_readme:
+    for page_path, (old_page, new_page) in pages.items():
+        if old_page != new_page:
             if check:
-                _print_diff(readme_path.name, old_readme, new_readme)
+                rel = page_path.relative_to(root_path.resolve())
+                _print_diff(rel.as_posix(), old_page, new_page)
                 in_sync = False
             else:
-                readme_path.write_text(new_readme)
+                page_path.write_text(new_page)
 
     generated_files = [
         *_iter_skill_files(config, root_path),
@@ -402,20 +407,24 @@ def _iter_workflow_files(
             yield path, None
 
 
-def _render_readme(
+def _render_markdown(
     config: ProjectConfig, root: Path, pyproject: str
-) -> tuple[Path, str, str] | None:
+) -> dict[Path, tuple[str, str]]:
     """
-    Get `(path, current_content, desired_content)` for the README, if processing it is
-    enabled.
+    Get `(current_content, desired_content)` by path for the README, if processing it is
+    enabled, and for documentation pages with content to insert.
     """
     if not config.process_readme:
-        return None
-    path = root / "README.md"
+        return render_pages(config, root, None)
+    path = root.resolve() / "README.md"
     if not path.is_file():
         raise ConfigError(f"process_readme requires '{path}'")
     text = path.read_text()
-    return path, text, render_readme(config, root, text, pyproject)
+    pages = render_pages(config, root, text)
+    # include pages as they'll be after this sync
+    new_pages = {page: new for page, (_, new) in pages.items()}
+    new_text = render_readme(config, root, text, pyproject, new_pages)
+    return {path: (text, new_text)} | pages
 
 
 def _skill_path(root: Path, skills_dir: str) -> Path:
@@ -486,6 +495,21 @@ def _update_classifiers(project: Table, config: ProjectConfig):
         array.add_line(comment=comment, indent="  ")
     array.add_line(indent="")
     project["classifiers"] = array
+
+
+def _add_metadata_fields(
+    project: Table, fields: dict[str, dict[str, Any]], config: ProjectConfig
+):
+    """
+    Add the description to the managed fields, if configured.
+    """
+    if config.description is not None:
+        if "description" in project.get("dynamic", []):
+            raise ConfigError(
+                "'description' can't be managed since it's listed in project.dynamic; "
+                "remove it from there, or set tools.project_metadata=False"
+            )
+        fields["project"]["description"] = config.description
 
 
 def _managed_classifiers(config: ProjectConfig) -> set[str]:

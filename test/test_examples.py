@@ -303,6 +303,24 @@ def test_pages(
     assert "x = 1" in readme.read_text()
 
 
+def test_page_description(project: Path, examples: ProjectConfig):
+    """
+    Pages can have both examples and the project's description.
+    """
+    config = _enable_sphinx(replace(examples, description="Brief"))
+    page = project / "doc" / "page.md"
+    page.parent.mkdir()
+    example = _start("test_parts", part="first")
+    start = "<!-- pyprojkit-description-start -->"
+    end = "<!-- pyprojkit-description-end -->"
+    page.write_text(f"{start}\n{end}\n\n{example}\n{END}\n")
+    sync_examples(config, project)
+    sync(config, project)
+    assert page.read_text() == (
+        f"{start}\nBrief\n{end}\n\n{example}\n```python\nx = 1\n```\n{END}\n"
+    )
+
+
 @pytest.mark.parametrize(
     ("params", "match"),
     [

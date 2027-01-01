@@ -15,6 +15,16 @@ EXAMPLE_NAME = "example"
 Name of example blocks, which are only updated by the `examples` task.
 """
 
+DESCRIPTION_NAME = "description"
+"""
+Name of blocks with the project's description.
+"""
+
+PAGE_NAMES = frozenset({EXAMPLE_NAME, DESCRIPTION_NAME})
+"""
+Names of blocks which can be used in documentation pages.
+"""
+
 MARKER_RE = re.compile(r"<!--\s*pyprojkit-(?P<body>.*?)\s*-->", re.DOTALL)
 # fences may be nested in block quotes and list items
 FENCE_RE = re.compile(

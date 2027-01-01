@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
 
-from ._markers import EXAMPLE_NAME, Marker, pair_markers
+from ._markers import EXAMPLE_NAME, PAGE_NAMES, Marker, pair_markers
 from ._readme import find_blocks, find_included_files, render_readme
 from ._run import run
 from .config.base import ConfigError
@@ -258,7 +258,7 @@ def _find_pages(config: ProjectConfig, root: Path) -> list[_Page]:
         text = path.read_text()
         name = path.relative_to(root).as_posix()
         pages.append(
-            _create_page(root, path, text, pair_markers(text, name, {EXAMPLE_NAME}))
+            _create_page(root, path, text, pair_markers(text, name, PAGE_NAMES))
         )
     return [page for page in pages if page.blocks]
 

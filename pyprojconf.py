@@ -16,6 +16,7 @@ from pyprojkit import (
 
 config = ProjectConfig(
     packages="pyprojkit",
+    description="Development workflow toolkit for Python projects",
     requires_python=RequiresPython((3, 12)),
     pinned_python=PythonVersions(3, (12, 14)),
     tools=replace(

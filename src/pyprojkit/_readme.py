@@ -1,10 +1,11 @@
 """
-Processing of `README.md`: replaces the content between each pair of `pyprojkit-*`
-marker comments.
+Processing of `README.md` and documentation pages: replaces the content between each
+pair of `pyprojkit-*` marker comments.
 """
 
 from __future__ import annotations
 
+import contextlib
 import html
 import posixpath
 import re
@@ -15,10 +16,12 @@ from typing import Callable, Mapping
 
 from ._badges import render_badges
 from ._markers import (
+    DESCRIPTION_NAME,
     EXAMPLE_NAME,
     FENCE_RE,
     INLINE_CODE_RE,
     MARKER_RE,
+    PAGE_NAMES,
     Marker,
     blank,
     mask_fences,
@@ -117,6 +120,47 @@ def render_readme(
     return _render_toc("".join([*output, text[position:]]))
 
 
+def render_pages(
+    config: ProjectConfig, root: Path, readme: str | None
+) -> dict[Path, tuple[str, str]]:
+    """
+    Insert the project's description in documentation pages and files included in the
+    README, as `(current_content, desired_content)` by resolved path. Files without
+    description markers are left out.
+
+    :param readme: Contents of the README, if processing it is enabled
+    """
+    root = root.resolve()
+    paths: set[Path] = set()
+    if readme is not None:
+        # upon error, rendering the README fails with a more specific one
+        with contextlib.suppress(ConfigError):
+            paths |= set(find_included_files(root, readme))
+    if (doc := config.tools.doc) and doc.sphinx:
+        source_dir = (root / doc.sphinx.source_dir).resolve()
+        paths |= {path for path in source_dir.rglob("*.md") if path.is_file()}
+
+    pages: dict[Path, tuple[str, str]] = {}
+    for path in sorted(paths - {root / "README.md"}):
+        text = path.read_text()
+        if f"pyprojkit-{DESCRIPTION_NAME}-" not in text:
+            continue
+        file = path.relative_to(root).as_posix()
+        output: list[str] = []
+        position = 0
+        for start, end in pair_markers(text, file, PAGE_NAMES):
+            if start.name != DESCRIPTION_NAME:
+                continue
+            output += [
+                text[position : start.end],
+                _render_description(config, start.params, file),
+            ]
+            position = end.start
+        if output:
+            pages[path] = text, "".join([*output, text[position:]])
+    return pages
+
+
 def find_blocks(text: str) -> list[tuple[Marker, Marker]]:
     """
     Get the start and end marker of each block in the given README contents.
@@ -156,6 +200,22 @@ def _render_badges_block(context: _Context, params: dict[str, str]) -> str:
     # a comment at the start of a line would end the paragraph, so the end marker goes
     # on the same line as the last badge
     return "\n" + "\n".join(badges) + (" " if badges else "")
+
+
+def _render_description_block(context: _Context, params: dict[str, str]) -> str:
+    return _render_description(context.config, params, "README.md")
+
+
+def _render_description(
+    config: ProjectConfig, params: dict[str, str], file: str
+) -> str:
+    if params:
+        raise ConfigError(f"{file}: description doesn't take parameters")
+    if config.description is None:
+        raise ConfigError(
+            f"{file}: description marker requires ProjectConfig.description"
+        )
+    return f"\n{config.description}\n"
 
 
 def _render_include_block(context: _Context, params: dict[str, str]) -> str:
@@ -334,7 +394,7 @@ def _convert_page(text: str, file: str, shift: int) -> str:
     """
     text = _FRONT_MATTER_RE.sub("", text)
     _check_markers(text, file)
-    text, other_text = _convert_examples(text, file)
+    text, other_text = _convert_blocks(text, file)
     _check_page(other_text, file)
 
     def shift_heading(match: re.Match[str]) -> str:
@@ -347,12 +407,12 @@ def _convert_page(text: str, file: str, shift: int) -> str:
     return text.strip("\n")
 
 
-def _convert_examples(text: str, file: str) -> tuple[str, str]:
+def _convert_blocks(text: str, file: str) -> tuple[str, str]:
     """
-    Strip the markers of a page's examples, and make their images relative to the
-    project root.
+    Strip the markers of a page's examples and descriptions, and make images of examples
+    relative to the project root.
 
-    :return: Converted page, and the same without the content of examples
+    :return: Converted page, and the same without the content between markers
     """
     directory = posixpath.dirname(Path(file).as_posix())
 
@@ -363,10 +423,11 @@ def _convert_examples(text: str, file: str) -> tuple[str, str]:
     converted: list[str] = []
     other: list[str] = []
     position = 0
-    for start, end in pair_markers(text, file, {EXAMPLE_NAME}):
+    for start, end in pair_markers(text, file, PAGE_NAMES):
         before = text[position : start.start]
         content = text[start.end : end.start].strip("\n")
-        content = _sub_outside_fences(_EXAMPLE_IMAGE_RE, convert_image, content)
+        if start.name == EXAMPLE_NAME:
+            content = _sub_outside_fences(_EXAMPLE_IMAGE_RE, convert_image, content)
         # without the markers, an image tag would include text on the next line
         separator = "\n" if content and text[end.end :][1:2].strip() else ""
         # keep the indent of the end marker from adding trailing whitespace
@@ -379,13 +440,13 @@ def _convert_examples(text: str, file: str) -> tuple[str, str]:
 
 def _check_markers(text: str, file: str):
     """
-    Raise an error if the page has markers other than those of examples.
+    Raise an error if the page has markers other than those allowed in pages.
     """
     lines, closed = mask_fences(text)
     if not closed:
         raise ConfigError(f"'{file}' has an unclosed code block")
     for match in MARKER_RE.finditer(mask_inline_code(lines)):
-        if not re.match(rf"{EXAMPLE_NAME}-(?:start|end)\b", match["body"]):
+        if not re.match(rf"(?:{'|'.join(PAGE_NAMES)})-(?:start|end)\b", match["body"]):
             raise ConfigError(f"'{file}' can't contain marker '{match.group()}'")
 
 
@@ -431,6 +492,7 @@ Name of the table of contents block, which is rendered after those in `_HANDLERS
 
 _HANDLERS: dict[str, Callable[[_Context, dict[str, str]], str]] = {
     "badges": _render_badges_block,
+    DESCRIPTION_NAME: _render_description_block,
     "include": _render_include_block,
 }
 """
