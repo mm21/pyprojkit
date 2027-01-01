@@ -17,6 +17,7 @@ from pyprojkit import (
     sync,
     tasks,
 )
+from pyprojkit._dodo import get_task_names
 from pyprojkit._examples import sync_examples
 from pyprojkit._format import format_markdown, format_readme
 from pyprojkit._run import get_env
@@ -653,7 +654,7 @@ def test_input(pytestconfig):
         return getattr(result, "message", None)
 
     original = page.read_text()
-    assert "task_examples" in TaskFactory(config=config).create_all_tasks()
+    assert "examples" in get_task_names(config)
     message = preflight(check=True)
     assert (
         "would change README.md, pyproject.toml, "
@@ -705,7 +706,7 @@ def test_task_disabled(project: Path, config: ProjectConfig):
         replace(config.tools, test=None),
     ):
         factory = TaskFactory(config=replace(config, tools=tools))
-        assert "task_examples" not in factory.create_all_tasks()
+        assert "examples" not in get_task_names(replace(config, tools=tools))
         with pytest.raises(ConfigError, match="tools.(examples|test)"):
             factory.create_examples_task()
         assert "doit examples" not in render_skill(replace(config, tools=tools))

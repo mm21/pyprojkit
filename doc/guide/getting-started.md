@@ -35,9 +35,15 @@ config = ProjectConfig(
 `dodo.py`:
 
 ```python
-from pyprojkit import TaskFactory
+import pyprojkit
 
-globals().update(TaskFactory().create_all_tasks())
+__all__ = [
+    # pyprojkit-all-start
+    # pyprojkit-all-end
+]
+
+# pyprojkit-tasks-start
+# pyprojkit-tasks-end
 ```
 
 `noxfile.py`:
@@ -48,10 +54,10 @@ from pyprojkit import NoxFactory
 test = NoxFactory().create_test_session()
 ```
 
-Then sync your `pyproject.toml` and run your workflow:
+Then sync your `pyproject.toml`, which also fills in the [tasks](#doit-tasks) in `dodo.py`, and run your workflow:
 
 ```bash
-doit sync    # or: pyprojkit sync
+pyprojkit sync    # afterwards, also available as: doit sync
 doit format
 doit test
 doit badges

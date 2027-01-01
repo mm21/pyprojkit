@@ -5,46 +5,20 @@ Insertion of managed settings between `pyprojkit-*` marker comments in sphinx's
 
 from __future__ import annotations
 
-import io
 import json
 import posixpath
-import re
-import tokenize
 from collections.abc import Callable
-from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from ._assets import STATIC_DIR
+from ._python_markers import render_blocks
 from .config.base import ConfigError
 from .config.project import ProjectConfig, SphinxConfig
 
 __all__ = [
     "render_conf",
 ]
-
-_MARKER_RE = re.compile(r"#\s*pyprojkit-(?P<name>[\w-]+)-(?P<kind>start|end)")
-_MARKER_PREFIX_RE = re.compile(r"#\s*pyprojkit-")
-
-
-@dataclass(frozen=True)
-class _Marker:
-    text: str
-    name: str
-    is_start: bool
-    row: int
-    """
-    Zero-based line number.
-    """
-    indent: str
-    bracket: str | None
-    """
-    Innermost opening bracket which the marker is inside of, if any.
-    """
-    follows_item: bool
-    """
-    Whether the preceding code is a list item without a trailing comma; only meaningful
-    inside of brackets.
-    """
 
 
 def render_conf(config: ProjectConfig, root: Path) -> dict[Path, tuple[str, str]]:
@@ -61,12 +35,10 @@ def render_conf(config: ProjectConfig, root: Path) -> dict[Path, tuple[str, str]
 
     file = posixpath.join(sphinx.source_dir, "conf.py")
     text = path.read_text()
-    lines = text.splitlines(keepends=True)
-    # replace from the end, so that line numbers of earlier blocks remain valid
-    for start, end in reversed(_pair_markers(text, file)):
-        content = _BLOCKS[start.name](config, sphinx, file)
-        lines[start.row + 1 : end.row] = [f"{start.indent}{line}\n" for line in content]
-    return {path: (text, "".join(lines))}
+    blocks = {
+        name: partial(render, config, sphinx, file) for name, render in _BLOCKS.items()
+    }
+    return {path: (text, render_blocks(text, file, blocks, _LIST_BLOCKS))}
 
 
 def _render_extensions(
@@ -153,87 +125,3 @@ _LIST_BLOCKS = {"extensions", "myst-extensions"}
 """
 Blocks whose markers must be inside of a list. Others must be outside of any brackets.
 """
-
-
-def _pair_markers(text: str, file: str) -> list[tuple[_Marker, _Marker]]:
-    pairs: list[tuple[_Marker, _Marker]] = []
-    current: _Marker | None = None
-
-    for marker in _find_markers(text, file):
-        if marker.is_start:
-            if current:
-                raise ConfigError(
-                    f"{file}: '{current.text}' has no end marker before '{marker.text}'"
-                )
-            if any(start.name == marker.name for start, _ in pairs):
-                raise ConfigError(f"{file}: '{marker.text}' can only be used once")
-            _check_position(marker, file)
-            current = marker
-        else:
-            if current is None or current.name != marker.name:
-                raise ConfigError(f"{file}: '{marker.text}' has no start marker")
-            pairs.append((current, marker))
-            current = None
-
-    if current:
-        raise ConfigError(f"{file}: '{current.text}' has no end marker")
-    return pairs
-
-
-def _check_position(marker: _Marker, file: str):
-    """
-    Check that inserting content at a start marker has the intended effect, as some
-    mistakes would otherwise result in valid code which silently does something else.
-    """
-    if marker.name not in _LIST_BLOCKS:
-        if marker.bracket:
-            raise ConfigError(f"{file}: '{marker.text}' can't be inside of brackets")
-        return
-    if marker.bracket != "[":
-        raise ConfigError(f"{file}: '{marker.text}' must be inside of a list")
-    if marker.follows_item:
-        raise ConfigError(f"{file}: missing comma before '{marker.text}'")
-
-
-def _find_markers(text: str, file: str) -> list[_Marker]:
-    """
-    Find and validate markers, ignoring those in strings.
-    """
-    markers: list[_Marker] = []
-    brackets: list[str] = []
-    previous = ""
-    try:
-        for token in tokenize.generate_tokens(io.StringIO(text).readline):
-            if token.type == tokenize.OP:
-                if token.string in ("(", "[", "{"):
-                    brackets.append(token.string)
-                elif token.string in (")", "]", "}") and brackets:
-                    brackets.pop()
-            if token.type != tokenize.COMMENT:
-                if token.type != tokenize.NL:
-                    previous = token.string
-                continue
-            if not _MARKER_PREFIX_RE.match(token.string):
-                continue
-
-            marker = token.string.rstrip()
-            match = _MARKER_RE.fullmatch(marker)
-            if not match or match["name"] not in _BLOCKS:
-                raise ConfigError(f"{file}: invalid marker '{marker}'")
-            indent = token.line[: token.start[1]]
-            if indent.strip():
-                raise ConfigError(f"{file}: '{marker}' must be on its own line")
-            markers.append(
-                _Marker(
-                    text=marker,
-                    name=match["name"],
-                    is_start=match["kind"] == "start",
-                    row=token.start[0] - 1,
-                    indent=indent,
-                    bracket=brackets[-1] if brackets else None,
-                    follows_item=previous not in ("[", ","),
-                )
-            )
-    except (tokenize.TokenError, SyntaxError) as e:
-        raise ConfigError(f"{file}: failed to parse: {e}") from e
-    return markers

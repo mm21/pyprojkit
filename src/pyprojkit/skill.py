@@ -140,6 +140,16 @@ def _render_project(config: ProjectConfig) -> str:
             "-->` and `<!-- pyprojkit-description-end -->` markers, including those in "
             f"documentation pages: change it there and run `{sync_cmd}` instead."
         )
+    if tools.doit:
+        # tasks can't be loaded if dodo.py creates one which is no longer configured
+        fallback_cmd = _cmd(config, "pyprojkit sync")
+        lines.append(
+            "- Content between `# pyprojkit-*-start` and `# pyprojkit-*-end` markers in "
+            "`dodo.py` is overwritten on sync with the tasks enabled in "
+            "`pyprojconf.py`. Define other tasks outside of the markers, and add them "
+            f"to `__all__` after its end marker. After disabling a tool, run "
+            f"`{fallback_cmd}`, as `doit` can't load its task anymore."
+        )
     if tools.sphinx:
         conf = posixpath.join(tools.sphinx.source_dir, "conf.py")
         lines.append(

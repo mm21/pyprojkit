@@ -1,21 +1,51 @@
 (doit-tasks)=
 # doit tasks
 
-`TaskFactory` creates `doit` tasks pre-wired to the configuration. Create them selectively:
+`TaskFactory` creates `doit` tasks pre-wired to the configuration. Add these markers to `dodo.py`, and sync inserts every task enabled by the configuration:
 
 ```python
-from pyprojkit import TaskFactory
+import pyprojkit
 
-factory = TaskFactory()
+__all__ = [
+    # pyprojkit-all-start
+    # pyprojkit-all-end
+]
 
-task_sync = factory.create_sync_task()
-task_format = factory.create_format_task()
-task_test = factory.create_test_task()
-task_badges = factory.create_badges_task()
-task_publish = factory.create_publish_task()
+# pyprojkit-tasks-start
+# pyprojkit-tasks-end
 ```
 
-or all at once: `globals().update(factory.create_all_tasks())`, which creates every task enabled by the configuration.
+For example, after sync, with a task of your own:
+
+```python
+import pyprojkit
+
+__all__ = [
+    # pyprojkit-all-start
+    "task_sync",
+    "task_format",
+    "task_preflight",
+    # pyprojkit-all-end
+    "task_hello",
+]
+
+# pyprojkit-tasks-start
+factory = pyprojkit.TaskFactory()
+task_sync = factory.create_sync_task()
+task_format = factory.create_format_task()
+task_preflight = factory.create_preflight_task()
+# pyprojkit-tasks-end
+
+
+def task_hello():
+    return {"actions": ["echo hello"]}
+```
+
+- The `all` markers go inside of the `__all__` list, so that linters and type checkers don't report the tasks as unused. The `tasks` markers go at the top level, below `import pyprojkit`, which the inserted code uses
+- Everything outside of the markers is left alone. To replace an inserted task, assign it again after the end marker
+- Run `pyprojkit sync` the first time, as `doit sync` isn't defined yet. Also do so after disabling a tool: until its task is removed from `dodo.py`, `doit` fails to load
+
+Both pairs of markers are optional. To only create some tasks, leave them out and create each one yourself, e.g. `task_sync = pyprojkit.TaskFactory().create_sync_task()`.
 
 | Task | Description |
 | --- | --- |
