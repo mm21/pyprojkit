@@ -78,6 +78,8 @@ class TestConfig(BaseConfig):
     Testing configuration (pytest + coverage).
     """
 
+    __test__ = False  # prevent collection by pytest
+
     pytest: PytestConfig = field(default_factory=PytestConfig)
     coverage_run: CoverageRunConfig = field(default_factory=CoverageRunConfig)
     coverage_report: CoverageReportConfig = field(default_factory=CoverageReportConfig)
