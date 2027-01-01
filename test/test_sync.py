@@ -20,7 +20,7 @@ from pyprojkit import (
     sync,
 )
 from pyprojkit.cli import main
-from pyprojkit.config.project import SkillConfig
+from pyprojkit.config.project import SkillConfig, SphinxConfig
 from pyprojkit.config.tools import BlackConfig, PyrightConfig, TomlSortConfig
 from pyprojkit.skill import render_skill
 from pyprojkit.sync import _get_uv_version, render
@@ -339,6 +339,77 @@ def test_skills_sync(project: Path, config: ProjectConfig):
     sync(no_skill, project)
     assert not skill.exists()
     assert not (project / ".claude").exists()
+
+
+def test_sphinx_assets(project: Path, config: ProjectConfig):
+    def enable(sphinx: SphinxConfig | None) -> ProjectConfig:
+        return replace(config, tools=replace(config.tools, sphinx=sphinx))
+
+    static = project / "doc" / "_static"
+    css = static / "pyprojkit" / "pyprojkit.css"
+    js = static / "pyprojkit" / "pyprojkit.js"
+
+    # off by default
+    sync(enable(SphinxConfig()), project)
+    assert not static.exists()
+
+    enabled = enable(SphinxConfig.create_recommended())
+    with _quiet():
+        assert sync(enabled, project, check=True) is False
+    assert not static.exists()
+    sync(enabled, project)
+    content = css.read_text()
+    assert "em.sig-param" in content
+    assert js.is_file()
+    assert sync(enabled, project, check=True) is True
+
+    # hand edits are overwritten, and stale files removed, but not the project's own
+    css.write_text("edited")
+    stale = css.with_name("stale.css")
+    stale.touch()
+    custom = static / "custom.css"
+    custom.touch()
+    sync(enabled, project)
+    assert css.read_text() == content
+    assert not stale.exists()
+
+    for sphinx in (SphinxConfig(), None):
+        sync(enabled, project)
+        sync(enable(sphinx), project)
+        assert not css.parent.exists()
+        assert custom.is_file()
+
+    sync(enable(SphinxConfig(source_dir="docs", builtin_extension=True)), project)
+    assert (project / "docs/_static/pyprojkit/pyprojkit.css").is_file()
+
+
+def test_skill_doc_setup(config: ProjectConfig):
+    def render_setup(sphinx: SphinxConfig, **kwargs: Any) -> str:
+        tools = replace(config.tools, sphinx=sphinx)
+        content = render_skill(replace(config, tools=tools, **kwargs))
+        return content.split("## Initial documentation setup")[1].split("\n## ")[0]
+
+    assert "## Initial documentation setup" not in render_skill(config)
+
+    content = render_setup(SphinxConfig())
+    assert "pyprojkit.sphinx" not in content
+    assert "`uv run doit sync` to fill in the markers" in content
+    assert "sphinx_better_fieldlist" in content
+    assert "`uv run doit doc`" in content
+
+    content = render_setup(
+        SphinxConfig(source_dir="docs/src", builtin_extension=True),
+        documentation_url="https://docs.example.com/",
+    )
+    assert "`pyprojkit.sphinx` replaces `autodoc2`" in content
+    assert "`docs/src/api` to `.gitignore`" in content
+    assert "`api/fixture_pkg/fixture_pkg`" in content
+    assert "`docs/src/_static/pyprojkit`" in content
+    assert "sphinx_better_fieldlist" in content
+    assert "# pyprojkit-html-start" in content
+    assert "parents[2]" in content
+    assert "tomllib.loads(" in content
+    assert "intersphinx_mapping = {" in content
 
 
 def test_skill_content(config: ProjectConfig):

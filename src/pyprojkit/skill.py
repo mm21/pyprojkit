@@ -5,12 +5,17 @@ Generation of the `pyprojkit-python` agent skill, in the
 The skill tells agents about the project's workflow: when doit is enabled, each enabled
 task (init, format, analysis, test) becomes a step to run before finishing a task, so
 the skill always matches the tools actually configured. Likewise, it describes how to
-make releases, the generated GitHub workflows, and the repository setup they need if
-they're configured.
+make releases, the generated GitHub workflows, and the repository and documentation
+setup they need if they're configured.
 """
 
 from __future__ import annotations
 
+import posixpath
+from pathlib import PurePosixPath
+
+from ._assets import ASSETS_DIR, STATIC_DIR
+from ._paths import DOC_HTML_PATH
 from ._workflows import (
     DEPLOY_KEY_SECRET,
     DOCS_WORKFLOW,
@@ -57,6 +62,9 @@ def render_skill(config: ProjectConfig) -> str:
 
     if setup := _render_repo_setup(config):
         sections.append(setup)
+
+    if doc_setup := _render_doc_setup(config):
+        sections.append(doc_setup)
 
     if releases := _render_releases(config):
         sections.append(releases)
@@ -131,6 +139,13 @@ def _render_project(config: ProjectConfig) -> str:
             "`pyprojconf.py`. Never edit it between `<!-- pyprojkit-description-start "
             "-->` and `<!-- pyprojkit-description-end -->` markers, including those in "
             f"documentation pages: change it there and run `{sync_cmd}` instead."
+        )
+    if tools.sphinx:
+        conf = posixpath.join(tools.sphinx.source_dir, "conf.py")
+        lines.append(
+            "- Content between `# pyprojkit-*-start` and `# pyprojkit-*-end` markers in "
+            f"`{conf}` is overwritten on sync. To change these settings, add to or "
+            "override them after the end marker."
         )
     if tools.examples and tools.test and tools.doit:
         lines.append(
@@ -354,6 +369,135 @@ def _render_repo_setup(config: ProjectConfig) -> str | None:
             "One-time setup of the GitHub repository, which requires admin access to "
             "it. These change the repository's settings, so only run them when the "
             "user asks:",
+            "",
+            *(f"{i}. {step}" for i, step in enumerate(steps, 1)),
+        ]
+    )
+
+
+def _render_doc_setup(config: ProjectConfig) -> str | None:
+    """
+    Render the steps to set up documentation; keep in sync with "Sphinx extension" in
+    the README.
+    """
+    tools = config.tools
+    sphinx = tools.sphinx
+    if sphinx is None:
+        return None
+
+    conf = f"`{posixpath.join(sphinx.source_dir, 'conf.py')}`"
+    sync_cmd = _cmd(config, "doit sync" if tools.doit else "pyprojkit sync")
+    steps = [
+        "Ensure `pyprojkit[sphinx]` is a development dependency; it's included in "
+        "`pyprojkit[all]`, but not `pyprojkit[essentials]`."
+    ]
+
+    autodoc2_note = (
+        " `pyprojkit.sphinx` replaces `autodoc2` in `extensions`."
+        if sphinx.builtin_extension
+        else ""
+    )
+    autodoc2_markers = (
+        "   # pyprojkit-autodoc2-start\n   # pyprojkit-autodoc2-end\n\n"
+        if sphinx.builtin_extension
+        else ""
+    )
+    # conf.py's own directory is the first parent
+    root_index = len(PurePosixPath(posixpath.normpath(sphinx.source_dir)).parts)
+    steps.append(
+        f"Lay out {conf} as follows, with the markers in these places. Sync inserts the "
+        "recommended settings between them:\n\n"
+        "   ```python\n"
+        "   import tomllib\n"
+        "   from pathlib import Path\n\n"
+        f"   ROOT_PATH = Path(__file__).resolve().parents[{root_index}]\n\n"
+        "   # -- Project information ---------------------------------------------\n\n"
+        '   project = "<display name>"\n'
+        '   copyright = "<year>, <author>"\n'
+        '   author = "<author>"\n'
+        '   release = tomllib.loads((ROOT_PATH / "pyproject.toml").read_text())'
+        '["project"]["version"]\n\n'
+        "   # -- General configuration -------------------------------------------\n\n"
+        "   # pyprojkit-general-start\n"
+        "   # pyprojkit-general-end\n\n"
+        "   extensions = [\n"
+        "       # pyprojkit-extensions-start\n"
+        "       # pyprojkit-extensions-end\n"
+        "   ]\n\n"
+        "   myst_enable_extensions = [\n"
+        "       # pyprojkit-myst-extensions-start\n"
+        "       # pyprojkit-myst-extensions-end\n"
+        "   ]\n\n"
+        f"{autodoc2_markers}"
+        "   intersphinx_mapping = {\n"
+        '       "python": ("https://docs.python.org/3", None),\n'
+        "   }\n\n"
+        "   # -- Options for HTML output -----------------------------------------\n\n"
+        "   # pyprojkit-html-start\n"
+        "   # pyprojkit-html-end\n"
+        "   ```\n\n"
+        "   - Read `release` from `pyproject.toml` using `tomllib`, as above, rather "
+        "than repeating the version. It and `project` must be defined above the `html` "
+        "markers, which use them.\n"
+        "   - `intersphinx_mapping` isn't managed by sync. Add an entry for each "
+        "dependency whose types appear in the API and which publishes Sphinx "
+        "documentation, so references to them become links.\n"
+        "   - The `extensions` and `myst-extensions` markers go inside of their lists, "
+        "and the others at the top level, each on its own line.\n"
+        "   - Put the project's own extensions after the end marker in the list. To "
+        "change an inserted setting, assign it again below the respective end marker.\n"
+        "   - If migrating, remove existing settings which the markers replace, and "
+        f"keep others.{autodoc2_note}"
+    )
+
+    version_note = (
+        " It requires Python 3.13 or later and isn't installed on older versions, so "
+        "build documentation using a newer one."
+        if config.requires_python.min < (3, 13)
+        else ""
+    )
+    steps.append(
+        "Keep `sphinx_better_fieldlist`, one of the recommended extensions: it renders "
+        'field lists in existing docstrings, such as "Parameters" and "Raises", as '
+        f"definition lists. Don't rewrite docstrings for it.{version_note}"
+    )
+
+    if sphinx.builtin_extension:
+        static_dir = posixpath.join(sphinx.source_dir, STATIC_DIR)
+        assets_dir = posixpath.join(static_dir, ASSETS_DIR)
+        api_dir = posixpath.join(sphinx.source_dir, "api")
+        steps += [
+            f"Add `{api_dir}` to `.gitignore`: it's where autodoc2 generates pages. "
+            f"Link to them from a `toctree`, e.g. "
+            f"`api/{config.resolved_packages[0].name}/"
+            f"{config.resolved_packages[0].name}`.",
+            f"Run `{sync_cmd}` to fill in the markers and install the extension's CSS "
+            f"and JavaScript in `{assets_dir}`, and commit the result. The extension "
+            f"adds them to each page by itself, so {conf} doesn't need to. Never edit "
+            "them by hand.",
+            "If migrating existing documentation, remove what the extension replaces: "
+            "a custom autodoc2 renderer, and any CSS or JavaScript in "
+            f"`{static_dir}` which is also in `{assets_dir}`, along with the "
+            f"`html_css_files`, `html_js_files` or `setup()` code in {conf} which adds "
+            "it. Keep anything specific to the project, and ask the user if unsure.",
+        ]
+    else:
+        steps.append(f"Run `{sync_cmd}` to fill in the markers.")
+
+    build_cmd = (
+        _cmd(config, "doit doc")
+        if tools.doit
+        else _cmd(config, f"sphinx-build -T -W {sphinx.source_dir} {DOC_HTML_PATH}")
+    )
+    steps.append(f"Run `{build_cmd}` and resolve any warnings, which fail the build.")
+
+    return "\n".join(
+        [
+            "## Initial documentation setup",
+            "",
+            "One-time setup of the Sphinx documentation in "
+            f"`{sphinx.source_dir}`, also for migrating existing documentation. Only "
+            "do this when the user asks:",
             "",
             *(f"{i}. {step}" for i, step in enumerate(steps, 1)),
         ]

@@ -34,6 +34,9 @@ comments are reserved: don't put them on your own fields.)
   dropped from the configuration
 - Generated `pyprojkit-*.yml` GitHub workflows, handled likewise; any others matching
   this pattern are removed
+- Assets of the built-in sphinx extension in `_static/pyprojkit` in the sphinx source
+  directory, handled likewise
+- Content between `pyprojkit-*` markers in sphinx's `conf.py`, if there are any
 - Content between `pyprojkit-*` markers in `README.md`, if enabled
 - The project's description between `pyprojkit-description-*` markers in documentation
   pages
@@ -65,15 +68,17 @@ import tomlkit
 from tomlkit import TOMLDocument
 from tomlkit.items import AoT, InlineTable, Null, Table
 
+from ._assets import ASSETS_DIR, STATIC_DIR, get_assets
 from ._readme import render_pages, render_readme
 from ._run import run
+from ._sphinx_conf import render_conf
 from ._workflows import (
     WORKFLOWS_DIR,
     WORKFLOWS_PATTERN,
     render_workflows,
 )
 from .config.base import BaseToolConfig, ConfigError
-from .config.project import ProjectConfig, SkillConfig
+from .config.project import ProjectConfig, SkillConfig, SphinxConfig
 from .config.tools import TomlSortConfig
 from .skill import SKILL_NAME, render_skill
 
@@ -187,8 +192,9 @@ def sync(
 
     old = path.read_text()
     new = render(config, old)
-    # rendered up front, so nothing is written if the README or a page is invalid
-    pages = _render_markdown(config, root_path, new)
+    # rendered up front, so nothing is written if the README, a page or conf.py is
+    # invalid
+    pages = _render_markdown(config, root_path, new) | render_conf(config, root_path)
 
     if old != new:
         if check:
@@ -227,6 +233,7 @@ def sync(
     generated_files = [
         *_iter_skill_files(config, root_path),
         *_iter_workflow_files(config, root_path, new),
+        *_iter_asset_files(config, root_path),
     ]
     for file_path, desired in generated_files:
         current = file_path.read_text() if file_path.is_file() else None
@@ -412,6 +419,26 @@ def _iter_workflow_files(
 
     for path in sorted(workflows_dir.glob(WORKFLOWS_PATTERN)):
         if path.name not in workflows and path.is_file():
+            yield path, None
+
+
+def _iter_asset_files(
+    config: ProjectConfig, root: Path
+) -> Iterator[tuple[Path, str | None]]:
+    """
+    Yield `(path, desired_content)` for each asset of the built-in sphinx extension;
+    `None` content means the file should not exist. Their directory is owned by
+    pyprojkit, so any other files in it are removed, as are all of them if the extension
+    isn't enabled. If sphinx isn't configured, the default source directory is checked.
+    """
+    sphinx = config.tools.sphinx or SphinxConfig()
+    assets_dir = root / sphinx.source_dir / STATIC_DIR / ASSETS_DIR
+    assets = get_assets() if sphinx.builtin_extension else {}
+    for name, content in assets.items():
+        yield assets_dir / name, content
+
+    for path in sorted(assets_dir.glob("*")):
+        if path.name not in assets and path.is_file():
             yield path, None
 
 

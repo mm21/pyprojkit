@@ -54,10 +54,12 @@ release = [
   "git-cliff>=2.14.2,<3"
 ]
 sphinx = [
+  "furo>=2024.1.29",
   "myst-parser>=4.0.0",
   "sphinx>=8.0",
   "sphinx-autodoc2>=0.5.0,<0.6.0",
-  "sphinx-better-fieldlist>=0.2.0,<0.3.0 ; python_full_version >= '3.13'"
+  "sphinx-better-fieldlist>=0.2.0,<0.3.0 ; python_full_version >= '3.13'",
+  "sphinx-copybutton>=0.5.2,<0.6.0"
 ]
 test = [
   "genbadge[coverage]>=1.1.0,<2",
@@ -74,9 +76,7 @@ homepage = "https://github.com/mm21/pyprojkit"
 
 [dependency-groups]
 dev = [
-  "furo>=2024.1.29",
   "pyprojkit[all]",
-  "sphinx-copybutton>=0.5.2,<0.6.0",
   "types-docutils>=0.23.0.20260923",
   "types-pyyaml>=6.0.12"
 ]
