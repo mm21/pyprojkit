@@ -15,7 +15,6 @@ from genbadge import Badge
 from pyprojkit import (
     AnalysisConfig,
     ConfigError,
-    DocConfig,
     MkinitConfig,
     NoxConfig,
     PackageSpec,
@@ -188,7 +187,7 @@ def test_opt_in_tasks(
         factory.create_analysis_task()
 
     # sphinx not configured
-    with pytest.raises(ConfigError, match="tools.doc.sphinx"):
+    with pytest.raises(ConfigError, match="tools.sphinx"):
         factory.create_doc_task()
 
     # mkinit enabled by recommended config
@@ -474,9 +473,8 @@ def _enable_all(config: ProjectConfig) -> ProjectConfig:
             config.tools,
             analysis=AnalysisConfig.create_recommended(),
             nox=NoxConfig.create_recommended(),
-            doc=DocConfig(
-                mkinit=MkinitConfig.create_recommended(), sphinx=SphinxConfig()
-            ),
+            mkinit=MkinitConfig.create_recommended(),
+            sphinx=SphinxConfig(),
         ),
     )
 

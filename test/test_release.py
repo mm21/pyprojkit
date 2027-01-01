@@ -12,7 +12,6 @@ from doit.loader import load_tasks
 
 from pyprojkit import (
     ConfigError,
-    DocConfig,
     DocsWorkflowConfig,
     GitHubConfig,
     ProjectConfig,
@@ -463,10 +462,9 @@ def test_resume(repo: Repo):
 
 
 def test_github(repo: Repo):
-    assert repo.config.tools.doc
     repo.config = replace(
         repo.config,
-        tools=replace(repo.config.tools, doc=DocConfig(sphinx=SphinxConfig())),
+        tools=replace(repo.config.tools, sphinx=SphinxConfig()),
         github=GitHubConfig(repo="me/pkg", docs_workflow=DocsWorkflowConfig()),
     )
     repo.commit("feat: thing")

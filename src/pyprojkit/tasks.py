@@ -175,7 +175,7 @@ def _populate_sandbox(config: ProjectConfig, root: Path, sandbox: Path):
         _paths.BADGES_PATH,
         *(Path(d) / SKILL_NAME for d in skills_dirs),
     ]
-    if config.tools.doc and (sphinx := config.tools.doc.sphinx):
+    if sphinx := config.tools.sphinx:
         dirs.append(Path(sphinx.source_dir))
     if config.tools.examples:
         # upon error, the examples step fails with the same one
@@ -601,9 +601,7 @@ class TaskFactory:
         """
         Create `init` task which generates `__init__.py` files using mkinit.
         """
-        mkinit = self._require(
-            doc.mkinit if (doc := self._config.tools.doc) else None, "tools.doc.mkinit"
-        )
+        mkinit = self._require(self._config.tools.mkinit, "tools.mkinit")
         packages = self._config.resolved_packages
 
         def task_init() -> Task:
@@ -624,9 +622,7 @@ class TaskFactory:
         """
         Create `doc` task which builds documentation using sphinx.
         """
-        sphinx = self._require(
-            doc.sphinx if (doc := self._config.tools.doc) else None, "tools.doc.sphinx"
-        )
+        sphinx = self._require(self._config.tools.sphinx, "tools.sphinx")
 
         def task_doc() -> Task:
             args = [
@@ -719,10 +715,10 @@ class TaskFactory:
             if tools.examples:
                 creators["task_examples"] = self.create_examples_task()
 
-        if tools.doc and tools.doc.mkinit:
+        if tools.mkinit:
             creators["task_init"] = self.create_init_task()
 
-        if tools.doc and tools.doc.sphinx:
+        if tools.sphinx:
             creators["task_doc"] = self.create_doc_task()
 
         if tools.analysis:
@@ -757,7 +753,7 @@ class TaskFactory:
             _Step("sync", lambda f: _task_actions(f.create_sync_task()), edits=True),
         ]
 
-        if tools.doc and tools.doc.mkinit:
+        if tools.mkinit:
             steps.append(
                 _Step("init", lambda f: _task_actions(f.create_init_task()), edits=True)
             )
@@ -787,7 +783,7 @@ class TaskFactory:
                 )
             )
 
-        if tools.doc and tools.doc.sphinx:
+        if tools.sphinx:
             steps.append(_Step("doc", lambda f: _task_actions(f.create_doc_task())))
 
         if tools.test:

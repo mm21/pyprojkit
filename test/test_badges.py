@@ -6,7 +6,6 @@ import pytest
 from pyprojkit import (
     BlackConfig,
     ConfigError,
-    DocConfig,
     DocsWorkflowConfig,
     FormattingConfig,
     GitHubConfig,
@@ -100,7 +99,7 @@ def test_workflows(project: Path, config: ProjectConfig):
     )
     config = replace(
         config,
-        tools=replace(config.tools, doc=DocConfig(sphinx=SphinxConfig())),
+        tools=replace(config.tools, sphinx=SphinxConfig()),
         github=github,
     )
     assert _sync_badges(config, project) == [

@@ -8,7 +8,6 @@ from pyprojkit import (
     AutoflakeConfig,
     BlackConfig,
     ConfigError,
-    DocConfig,
     DocfmtConfig,
     FormattingConfig,
     IsortConfig,
@@ -50,7 +49,6 @@ def test_default_minimal():
     tools = ToolsConfig()
     assert not any(getattr(tools, f.name) for f in fields(tools))
     assert AnalysisConfig() == AnalysisConfig(mypy=None, pyright=None)
-    assert DocConfig() == DocConfig(mkinit=None, sphinx=None)
     assert FormattingConfig().formatters == ()
     assert MkinitConfig().args == ()
     assert PublishConfig().out_dir is None
@@ -67,10 +65,10 @@ def test_recommended():
         "BlackConfig",
         "TomlSortConfig",
     ]
-    assert tools.doc is not None and tools.doc.mkinit is not None
-    assert tools.doc.sphinx is None
+    assert tools.mkinit is not None
+    assert tools.sphinx is None
     assert all(
-        getattr(tools, f.name) is not None for f in fields(tools) if f.name != "doc"
+        getattr(tools, f.name) is not None for f in fields(tools) if f.name != "sphinx"
     )
 
 

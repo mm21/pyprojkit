@@ -11,7 +11,6 @@ import pytest
 
 from pyprojkit import (
     ConfigError,
-    DocConfig,
     ProjectConfig,
     SphinxConfig,
     ToolsConfig,
@@ -36,7 +35,7 @@ def config(config: ProjectConfig) -> ProjectConfig:
         config,
         description=DESCRIPTION,
         process_readme=True,
-        tools=replace(config.tools, doc=DocConfig(sphinx=SphinxConfig())),
+        tools=replace(config.tools, sphinx=SphinxConfig()),
     )
 
 
@@ -123,7 +122,7 @@ def test_page_without_readme(
     other.write_text(f"`{DESCRIPTION_START}`\n")
     page.write_text(EMPTY)
 
-    sync(replace(config, tools=replace(config.tools, doc=None)), project)
+    sync(replace(config, tools=replace(config.tools, sphinx=None)), project)
     assert page.read_text() == EMPTY
     capsys.readouterr()
     assert sync(config, project, check=True) is False
@@ -135,7 +134,7 @@ def test_page_without_readme(
 
 
 def test_included_without_sphinx(project: Path, page: Path, config: ProjectConfig):
-    config = replace(config, tools=replace(config.tools, doc=None))
+    config = replace(config, tools=replace(config.tools, sphinx=None))
     page.write_text(EMPTY)
     (project / "README.md").write_text(
         "<!-- pyprojkit-include-start file=doc/guide/page.md -->\n"

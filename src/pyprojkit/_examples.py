@@ -196,10 +196,10 @@ def get_assets_dir(config: ProjectConfig) -> str:
     Get the directory to which images are written, relative to the project root.
     """
     assert config.tools.examples
-    doc = config.tools.doc
+    sphinx = config.tools.sphinx
     if (assets_dir := config.tools.examples.assets_dir) is None:
-        if doc and doc.sphinx:
-            return posixpath.join(doc.sphinx.source_dir, "_static/examples")
+        if sphinx:
+            return posixpath.join(sphinx.source_dir, "_static/examples")
         return "assets/examples"
     assets_dir = posixpath.normpath(assets_dir)
     if not _is_relative(assets_dir):
@@ -249,9 +249,9 @@ def _find_pages(config: ProjectConfig, root: Path) -> list[_Page]:
         ):
             raise ConfigError("README.md: examples require process_readme")
 
-    doc = config.tools.doc
-    if doc and doc.sphinx:
-        source_dir = (root / doc.sphinx.source_dir).resolve()
+    sphinx = config.tools.sphinx
+    if sphinx:
+        source_dir = (root / sphinx.source_dir).resolve()
         paths |= {path for path in source_dir.rglob("*.md") if path.is_file()}
 
     for path in sorted(paths - {readme_path}):

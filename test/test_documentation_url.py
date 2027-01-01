@@ -10,7 +10,6 @@ import pytest
 
 from pyprojkit import (
     ConfigError,
-    DocConfig,
     DocsWorkflowConfig,
     GitHubConfig,
     ProjectConfig,
@@ -32,7 +31,7 @@ def config(config: ProjectConfig) -> ProjectConfig:
         config,
         documentation_url=URL,
         process_readme=True,
-        tools=replace(config.tools, doc=DocConfig(sphinx=SphinxConfig())),
+        tools=replace(config.tools, sphinx=SphinxConfig()),
     )
 
 

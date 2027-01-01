@@ -149,7 +149,7 @@ def _render_workflow(config: ProjectConfig) -> str | None:
     steps: list[str] = []
 
     # tasks can only be run through doit
-    if tools.doit and tools.doc and tools.doc.mkinit:
+    if tools.doit and tools.mkinit:
         steps.append(
             f"`{_cmd(config, 'doit init')}`: regenerates `__init__.py` files using mkinit. Never edit "
             "the content between `# <AUTOGEN_INIT>` markers by hand; list submodules "

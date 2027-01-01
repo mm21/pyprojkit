@@ -13,7 +13,6 @@ import yamlcore
 from pyprojkit import (
     ConfigError,
     CoverageReportConfig,
-    DocConfig,
     DocsWorkflowConfig,
     GitHubConfig,
     PreflightWorkflowConfig,
@@ -211,7 +210,7 @@ def test_github_config_invalid(config: ProjectConfig):
         replace(config, tools=replace(tools, release=None), github=release)
 
     docs = GitHubConfig(repo="me/pkg", docs_workflow=DocsWorkflowConfig())
-    with pytest.raises(ConfigError, match="requires tools.doc.sphinx"):
+    with pytest.raises(ConfigError, match="requires tools.sphinx"):
         replace(config, github=docs)
 
     # no workflows, so no requirements
@@ -261,7 +260,7 @@ def test_skill_repo_setup(config: ProjectConfig):
     github = GitHubConfig(repo="me/pkg")
     release = replace(github, release_workflow=ReleaseWorkflowConfig())
     docs = replace(github, docs_workflow=DocsWorkflowConfig())
-    tools = replace(config.tools, doc=DocConfig(sphinx=SphinxConfig()))
+    tools = replace(config.tools, sphinx=SphinxConfig())
     assert tools.release and tools.publish
 
     check(config)
@@ -343,7 +342,7 @@ def _enable(config: ProjectConfig) -> ProjectConfig:
     """
     return replace(
         config,
-        tools=replace(config.tools, doc=DocConfig(sphinx=SphinxConfig())),
+        tools=replace(config.tools, sphinx=SphinxConfig()),
         github=GitHubConfig(
             repo="me/pkg",
             preflight_workflow=PreflightWorkflowConfig(),

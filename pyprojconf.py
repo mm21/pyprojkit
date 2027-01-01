@@ -1,10 +1,8 @@
 from dataclasses import replace
 
 from pyprojkit import (
-    DocConfig,
     DocsWorkflowConfig,
     GitHubConfig,
-    MkinitConfig,
     PreflightWorkflowConfig,
     ProjectConfig,
     PythonVersions,
@@ -21,10 +19,7 @@ config = ProjectConfig(
     pinned_python=PythonVersions(3, (12, 14)),
     tools=replace(
         create_recommended_tools(),
-        doc=DocConfig(
-            mkinit=MkinitConfig.create_recommended(),
-            sphinx=SphinxConfig.create_recommended(),
-        ),
+        sphinx=SphinxConfig.create_recommended(),
     ),
     typed=True,
     python_version_file=True,

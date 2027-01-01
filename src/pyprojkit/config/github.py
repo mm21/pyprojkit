@@ -98,7 +98,7 @@ class DocsWorkflowConfig:
     """
     Workflow which builds documentation and deploys it to GitHub Pages, written to
     `pyprojkit-docs.yml`. Triggered by `doit release --github`, or manually. Requires
-    `DocConfig.sphinx`, and the repository's Pages source to be "GitHub Actions".
+    `ToolsConfig.sphinx`, and the repository's Pages source to be "GitHub Actions".
     """
 
     env: Mapping[str, str] = field(default_factory=dict)

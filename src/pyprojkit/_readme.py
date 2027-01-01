@@ -136,8 +136,8 @@ def render_pages(
         # upon error, rendering the README fails with a more specific one
         with contextlib.suppress(ConfigError):
             paths |= set(find_included_files(root, readme))
-    if (doc := config.tools.doc) and doc.sphinx:
-        source_dir = (root / doc.sphinx.source_dir).resolve()
+    if sphinx := config.tools.sphinx:
+        source_dir = (root / sphinx.source_dir).resolve()
         paths |= {path for path in source_dir.rglob("*.md") if path.is_file()}
 
     pages: dict[Path, tuple[str, str]] = {}

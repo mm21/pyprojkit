@@ -36,7 +36,6 @@ __all__ = [
     "ToolsConfig",
     "FormattingConfig",
     "TestConfig",
-    "DocConfig",
     "ExamplesConfig",
     "MkinitConfig",
     "SphinxConfig",
@@ -151,31 +150,6 @@ class SphinxConfig(BaseConfig):
     @classmethod
     def create_recommended(cls) -> Self:
         return cls()
-
-
-@dataclass(kw_only=True)
-class DocConfig(BaseConfig):
-    """
-    Documentation tool configurations.
-    """
-
-    mkinit: MkinitConfig | None = None
-    """
-    Enables the `init` task.
-    """
-
-    sphinx: SphinxConfig | None = None
-    """
-    Enables the `doc` task.
-    """
-
-    @classmethod
-    def create_recommended(cls) -> Self:
-        """
-        Enables mkinit; sphinx is left disabled since it needs project-specific
-        settings.
-        """
-        return cls(mkinit=MkinitConfig.create_recommended())
 
 
 @dataclass(kw_only=True)
@@ -301,7 +275,16 @@ class ToolsConfig(BaseConfig):
 
     doit: DoitConfig | None = None
     nox: NoxConfig | None = None
-    doc: DocConfig | None = None
+    mkinit: MkinitConfig | None = None
+    """
+    Enables the `init` task.
+    """
+
+    sphinx: SphinxConfig | None = None
+    """
+    Enables the `doc` task.
+    """
+
     analysis: AnalysisConfig | None = None
     publish: PublishConfig | None = None
     release: ReleaseConfig | None = None
@@ -327,7 +310,7 @@ class ToolsConfig(BaseConfig):
             examples=ExamplesConfig.create_recommended(),
             doit=DoitConfig.create_recommended(),
             nox=NoxConfig.create_recommended(),
-            doc=DocConfig.create_recommended(),
+            mkinit=MkinitConfig.create_recommended(),
             analysis=AnalysisConfig.create_recommended(),
             publish=PublishConfig.create_recommended(),
             release=ReleaseConfig.create_recommended(),
@@ -364,7 +347,8 @@ class ProjectConfig:
 
     Also inserted between each pair of `<!-- pyprojkit-description-start -->` and
     `<!-- pyprojkit-description-end -->` markers, each on its own line, in `README.md`
-    (if `process_readme` is set) and documentation pages (if `DocConfig.sphinx` is set).
+    (if `process_readme` is set) and documentation pages (if `ToolsConfig.sphinx` is
+    set).
     """
 
     pinned_python: PythonVersions | Sequence[PythonVersions] | None = None
@@ -609,8 +593,8 @@ class ProjectConfig:
             )
         if github.release_workflow and tools.release is None:
             raise ConfigError("release_workflow requires tools.release")
-        if github.docs_workflow and not (tools.doc and tools.doc.sphinx):
-            raise ConfigError("docs_workflow requires tools.doc.sphinx")
+        if github.docs_workflow and not tools.sphinx:
+            raise ConfigError("docs_workflow requires tools.sphinx")
 
     def _check_metadata(self):
         description = self.description

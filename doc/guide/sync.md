@@ -65,7 +65,7 @@ To insert `ProjectConfig.description` as a paragraph, add these markers, each on
 <!-- pyprojkit-description-end -->
 ```
 
-These also work in documentation pages, i.e. all `.md` files in the Sphinx source directory if `tools.doc.sphinx` is set, even without `process_readme`.
+These also work in documentation pages, i.e. all `.md` files in the Sphinx source directory if `tools.sphinx` is set, even without `process_readme`.
 
 (included-files)=
 ### Included files

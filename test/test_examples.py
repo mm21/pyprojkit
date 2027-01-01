@@ -7,7 +7,6 @@ import pytest
 
 from pyprojkit import (
     ConfigError,
-    DocConfig,
     ExamplesConfig,
     ProjectConfig,
     SphinxConfig,
@@ -452,7 +451,7 @@ def test_task(
         tools=ToolsConfig(
             test=examples.tools.test,
             examples=ExamplesConfig(),
-            doc=DocConfig(sphinx=SphinxConfig(source_dir="sphinx")),
+            sphinx=SphinxConfig(source_dir="sphinx"),
         ),
     )
     real_run = tasks.run
@@ -660,9 +659,7 @@ def _fence(text: str) -> str:
 
 
 def _enable_sphinx(config: ProjectConfig) -> ProjectConfig:
-    return replace(
-        config, tools=replace(config.tools, doc=DocConfig(sphinx=SphinxConfig()))
-    )
+    return replace(config, tools=replace(config.tools, sphinx=SphinxConfig()))
 
 
 def _set_examples(config: ProjectConfig, examples: ExamplesConfig) -> ProjectConfig:
