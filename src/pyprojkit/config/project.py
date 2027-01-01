@@ -401,6 +401,13 @@ class ProjectConfig:
     - `file` is relative to the project root
     - `level` is the level at which to put the file's top-level (`#`) headings, with
       others shifted accordingly; 1 by default
+
+    `<!-- pyprojkit-toc-start min=2 max=3 -->` and `<!-- pyprojkit-toc-end -->`, each on
+    its own line, insert a table of contents, including headings of included files. It
+    can only be inserted once.
+
+    - `min` and `max` are the heading levels to list, inclusive, from 1 to 6; 2 and 3 by
+      default
     """
 
     def __post_init__(self):

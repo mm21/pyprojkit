@@ -11,25 +11,26 @@ Development workflow toolkit for Python projects
 [![Release](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-release.yml/badge.svg)](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-release.yml)
 [![Docs](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-docs.yml/badge.svg)](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-docs.yml) <!-- pyprojkit-badges-end -->
 
-- [PyProjKit](#pyprojkit)
-  - [Motivation](#motivation)
-  - [Getting started](#getting-started)
-  - [Declaring configuration](#declaring-configuration)
-    - [Python versions](#python-versions)
-    - [Tools](#tools)
-  - [Syncing `pyproject.toml`](#syncing-pyprojecttoml)
-    - [Managed content](#managed-content)
-    - [Agent skill](#agent-skill)
-    - [README processing](#readme-processing)
-    - [Check mode](#check-mode)
-  - [doit tasks](#doit-tasks)
-  - [Releases](#releases)
-  - [GitHub integration](#github-integration)
-    - [Initial repo setup](#initial-repo-setup)
-  - [nox sessions](#nox-sessions)
-  - [Sphinx extension](#sphinx-extension)
-  - [Path conventions](#path-conventions)
-  - [Sharing configuration](#sharing-configuration)
+<!-- pyprojkit-toc-start -->
+- [Motivation](#motivation)
+- [Getting started](#getting-started)
+- [Declaring configuration](#declaring-configuration)
+  - [Python versions](#python-versions)
+  - [Tools](#tools)
+- [Syncing `pyproject.toml`](#syncing-pyprojecttoml)
+  - [Managed content](#managed-content)
+  - [Agent skill](#agent-skill)
+  - [README processing](#readme-processing)
+  - [Check mode](#check-mode)
+- [doit tasks](#doit-tasks)
+- [Releases](#releases)
+- [GitHub integration](#github-integration)
+  - [Initial repo setup](#initial-repo-setup)
+- [nox sessions](#nox-sessions)
+- [Sphinx extension](#sphinx-extension)
+- [Path conventions](#path-conventions)
+- [Sharing configuration](#sharing-configuration)
+<!-- pyprojkit-toc-end -->
 
 ## Motivation
 
@@ -286,6 +287,21 @@ To share content between the README and documentation, write it in a documentati
 Front matter and MyST labels, e.g. `(getting-started)=`, are left out. To link to another page such that it works in both places, give the page a label matching its heading's anchor on GitHub, and link to that: `[Getting started](#getting-started)`.
 
 Sync fails if the file has content which wouldn't work in the README: MyST directives and roles, relative links, headings which would exceed level 6, or underlined headings.
+
+#### Table of contents
+
+To insert a table of contents linking to the README's headings, add these markers, each on its own line:
+
+```markdown
+<!-- pyprojkit-toc-start min=2 max=3 -->
+<!-- pyprojkit-toc-end -->
+```
+
+- `min` and `max` are the heading levels to list, inclusive, from 1 to 6. The defaults are 2 and 3, which leave out the README's title
+
+It's generated after badges and included files are inserted, so it covers the headings of included files. All headings within the given levels are listed, including any before the table of contents. Links use the same anchors as GitHub, with `-1`, `-2`, etc. added to those of repeated headings.
+
+A README can only have one table of contents.
 
 ### Check mode
 

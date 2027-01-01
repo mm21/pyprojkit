@@ -69,6 +69,21 @@ Front matter and MyST labels, e.g. `(getting-started)=`, are left out. To link t
 
 Sync fails if the file has content which wouldn't work in the README: MyST directives and roles, relative links, headings which would exceed level 6, or underlined headings.
 
+### Table of contents
+
+To insert a table of contents linking to the README's headings, add these markers, each on its own line:
+
+```markdown
+<!-- pyprojkit-toc-start min=2 max=3 -->
+<!-- pyprojkit-toc-end -->
+```
+
+- `min` and `max` are the heading levels to list, inclusive, from 1 to 6. The defaults are 2 and 3, which leave out the README's title
+
+It's generated after badges and included files are inserted, so it covers the headings of included files. All headings within the given levels are listed, including any before the table of contents. Links use the same anchors as GitHub, with `-1`, `-2`, etc. added to those of repeated headings.
+
+A README can only have one table of contents.
+
 ## Check mode
 
 Verify a project is in sync without writing (e.g. in CI):

@@ -5,7 +5,9 @@ marker comments.
 
 from __future__ import annotations
 
+import html
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -48,6 +50,20 @@ _PORTABLE_LINK_RE = re.compile(
     r"#|//|(?!(?:project|path|inv|myst):)[a-z][a-z\d+.-]*:", re.IGNORECASE
 )
 
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_CLOSING_HASHES_RE = re.compile(r"[ \t]+#+[ \t]*$")
+_LINK_DEFINITION_RE = re.compile(r"^ {0,3}\[(?P<label>[^\]\n]+)\]:", re.MULTILINE)
+# link or image, with up to one level of nested brackets in its text and target
+_HEADING_LINK_RE = re.compile(
+    r"(?<!\\)(?P<image>!?)\[(?P<text>(?:[^\[\]\\]|\\.|\[[^\[\]]*\])*)\]"
+    r"(?:(?P<target>\((?:[^()\\]|\\.|\([^()]*\))*\))|\[(?P<label>[^\[\]]*)\])?"
+)
+_AUTOLINK_RE = re.compile(r"<([a-z][a-z\d+.-]*:[^\s<>]*)>", re.IGNORECASE)
+_HTML_TAG_RE = re.compile(r"</?[a-z][\w-]*(?:\s[^<>]*)?/?>", re.IGNORECASE)
+_UNDERSCORE_EMPHASIS_RE = re.compile(
+    r"(?<![\w\\])(?P<marks>_{1,3})(?=[^\s_])(?P<text>.*?[^\s\\])(?P=marks)(?!\w)"
+)
+
 
 @dataclass(frozen=True)
 class _Context:
@@ -66,6 +82,16 @@ class _Marker:
     end: int
 
 
+@dataclass(frozen=True)
+class _Heading:
+    level: int
+    text: str
+    """
+    Markdown to use as the text of a link.
+    """
+    anchor: str
+
+
 def render_readme(config: ProjectConfig, root: Path, text: str, pyproject: str) -> str:
     """
     Replace the content between each pair of markers in the given README contents. If
@@ -77,12 +103,28 @@ def render_readme(config: ProjectConfig, root: Path, text: str, pyproject: str) 
     output: list[str] = []
     position = 0
     for start, end in _pair_markers(text):
+        if start.name == _TOC_NAME:
+            continue
         output += [
             text[position : start.end],
             _HANDLERS[start.name](context, start.params),
         ]
         position = end.start
-    return "".join([*output, text[position:]])
+    return _render_toc("".join([*output, text[position:]]))
+
+
+def _render_toc(text: str) -> str:
+    """
+    Replace the table of contents, if any, given the README with all other blocks
+    rendered.
+    """
+    for start, end in _pair_markers(text):
+        if start.name == _TOC_NAME:
+            before, after = text[: start.end], text[end.start :]
+            # leave out the previous table of contents, so it can't affect the new one
+            toc = _render_toc_block(f"{before}\n{after}", start.params)
+            return before + toc + after
+    return text
 
 
 def _pair_markers(text: str) -> list[tuple[_Marker, _Marker]]:
@@ -105,8 +147,11 @@ def _pair_markers(text: str) -> list[tuple[_Marker, _Marker]]:
 
     if current:
         raise ConfigError(f"README.md: '{current.text}' has no end marker")
-    if sum(start.name == "badges" for start, _ in pairs) > 1:
+    names = [start.name for start, _ in pairs]
+    if names.count("badges") > 1:
         raise ConfigError("README.md: badges can only be inserted once")
+    if names.count(_TOC_NAME) > 1:
+        raise ConfigError("README.md: toc can only be inserted once")
     return pairs
 
 
@@ -118,7 +163,7 @@ def _find_markers(text: str) -> list[_Marker]:
     for match in _MARKER_RE.finditer(_mask_code(text)):
         marker = match.group()
         body = _MARKER_BODY_RE.fullmatch(match["body"])
-        if not body or body["name"] not in _HANDLERS:
+        if not body or body["name"] not in {*_HANDLERS, _TOC_NAME}:
             raise ConfigError(f"README.md: invalid marker '{marker}'")
 
         name, is_start = body["name"], body["kind"] == "start"
@@ -136,7 +181,7 @@ def _find_markers(text: str) -> list[_Marker]:
         after = text[match.end() : line_end if line_end != -1 else len(text)]
         if after.strip():
             raise ConfigError(f"README.md: '{marker}' must be at the end of a line")
-        if name == "include" and text[line_start : match.start()].strip():
+        if name != "badges" and text[line_start : match.start()].strip():
             raise ConfigError(f"README.md: '{marker}' must be on its own line")
 
         markers.append(
@@ -177,6 +222,143 @@ def _render_include_block(context: _Context, params: dict[str, str]) -> str:
 
     content = _convert_page(path.read_text(), file, int(level) - 1)
     return f"\n{content}\n" if content else "\n"
+
+
+def _render_toc_block(text: str, params: dict[str, str]) -> str:
+    if unknown := sorted(params.keys() - {"min", "max"}):
+        raise ConfigError(f"README.md: unknown toc parameters: {', '.join(unknown)}")
+    levels = {"min": "2", "max": "3"} | params
+    for key, value in levels.items():
+        if not re.fullmatch(r"[1-6]", value):
+            raise ConfigError(f"README.md: toc '{key}' must be from 1 to 6")
+    min_level, max_level = int(levels["min"]), int(levels["max"])
+    if min_level > max_level:
+        raise ConfigError(
+            f"README.md: toc 'min' ({min_level}) can't exceed 'max' ({max_level})"
+        )
+
+    lines: list[str] = []
+    parents: list[int] = []
+    for heading in _find_headings(text):
+        if not min_level <= heading.level <= max_level:
+            continue
+        while parents and parents[-1] >= heading.level:
+            parents.pop()
+        lines.append(f"{'  ' * len(parents)}- [{heading.text}](#{heading.anchor})\n")
+        parents.append(heading.level)
+    return "\n" + "".join(lines)
+
+
+def _find_headings(text: str) -> list[_Heading]:
+    """
+    Get all headings outside of code and comments, in order.
+    """
+    masked, _ = _mask_fences(text)
+    code_masked = _mask_inline_code(masked)
+    for match in _COMMENT_RE.finditer(code_masked):
+        # those within a line are handled along with the heading's other formatting
+        if "\n" in match.group():
+            start, end = match.span()
+            masked = masked[:start] + _blank(match.group()) + masked[end:]
+
+    found: list[tuple[int, int, str]] = []
+    for match in _HEADING_RE.finditer(masked):
+        line = masked[match.end() :].split("\n", 1)[0]
+        content = _CLOSING_HASHES_RE.sub("", line)
+        found.append((match.start(), len(match["hashes"]), content))
+    for match in _SETEXT_HEADING_RE.finditer(masked):
+        content, underline = match.group().split("\n")
+        # otherwise the underline may be a thematic break, e.g. following a list
+        previous = "".join(masked[: match.start()].split("\n")[-2:-1])
+        is_paragraph = not _COMMENT_RE.sub("", previous).strip() or _HEADING_RE.match(
+            previous
+        )
+        if is_paragraph and not _FENCE_RE.fullmatch(content):
+            found.append((match.start(), 1 if "=" in underline else 2, content))
+
+    labels = {
+        _normalize_label(match["label"])
+        for match in _LINK_DEFINITION_RE.finditer(masked)
+    }
+    headings: list[_Heading] = []
+    anchors: dict[str, int] = {}
+    for _, level, content in sorted(found):
+        link_text, plain_text = _convert_heading(content.strip(), labels)
+        if not plain_text.strip():
+            continue
+        anchor = _get_anchor(plain_text, anchors)
+        headings.append(_Heading(level, link_text, anchor))
+    return headings
+
+
+def _convert_heading(content: str, labels: set[str]) -> tuple[str, str]:
+    """
+    Get a heading's markdown for use as link text, and its text as rendered.
+
+    :param labels: Normalized labels of link definitions
+    """
+    code: list[re.Match[str]] = []
+
+    def stash_code(match: re.Match[str]) -> str:
+        code.append(match)
+        return f"\0{len(code) - 1}\0"
+
+    def replace_link(match: re.Match[str]) -> str:
+        if match["target"] is None:
+            label = restore_code(match["label"] or match["text"], re.Match.group)
+            if _normalize_label(label) not in labels:
+                return match.group()
+        return "" if match["image"] else match["text"]
+
+    def get_code_text(match: re.Match[str]) -> str:
+        text = match["code"]
+        is_padded = text.startswith(" ") and text.endswith(" ") and text.strip()
+        return text[1:-1] if is_padded else text
+
+    def restore_code(text: str, convert: Callable[[re.Match[str]], str]) -> str:
+        return re.sub("\0(\\d+)\0", lambda m: convert(code[int(m[1])]), text)
+
+    text = _INLINE_CODE_RE.sub(stash_code, content)
+    text = _COMMENT_RE.sub("", text)
+    # second pass is for images within links
+    for _ in range(2):
+        text = _HEADING_LINK_RE.sub(replace_link, text)
+    text = _HTML_TAG_RE.sub("", _AUTOLINK_RE.sub(r"\1", text))
+
+    # escape characters which could end the link text or pair up with others
+    link_text = re.sub(r"(?<!\\)[\[\]]", r"\\\g<0>", text)
+    link_text = re.sub(r"\\?`", "&#96;", link_text)
+
+    plain_text = html.unescape(_UNDERSCORE_EMPHASIS_RE.sub(r"\g<text>", text))
+    return (
+        restore_code(link_text, re.Match.group).strip(),
+        restore_code(plain_text, get_code_text),
+    )
+
+
+def _get_anchor(text: str, anchors: dict[str, int]) -> str:
+    """
+    Get the anchor which GitHub generates for a heading.
+
+    :param anchors: Number of duplicates so far by anchor, which gets updated
+    """
+    base = "".join(c for c in text.lower() if _is_anchor_char(c)).replace(" ", "-")
+    anchor = base
+    while anchor in anchors:
+        anchors[base] += 1
+        anchor = f"{base}-{anchors[base]}"
+    anchors[anchor] = 0
+    return anchor
+
+
+def _is_anchor_char(char: str) -> bool:
+    # letters, marks (e.g. vowel signs), digits, and connectors such as underscores
+    category = unicodedata.category(char)
+    return char in " -" or category[0] in "LM" or category in {"Nd", "Nl", "Pc"}
+
+
+def _normalize_label(label: str) -> str:
+    return " ".join(label.split()).casefold()
 
 
 def _convert_page(text: str, file: str, shift: int) -> str:
@@ -273,6 +455,11 @@ def _mask_inline_code(text: str) -> str:
 def _blank(text: str) -> str:
     return re.sub(r"[^\n]", " ", text)
 
+
+_TOC_NAME = "toc"
+"""
+Name of the table of contents block, which is rendered after those in `_HANDLERS`.
+"""
 
 _HANDLERS: dict[str, Callable[[_Context, dict[str, str]], str]] = {
     "badges": _render_badges_block,
