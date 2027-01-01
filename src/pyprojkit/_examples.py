@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
 
-from ._format import format_markdown
+from ._format import RUFF_LANGUAGES, format_markdown, uses_ruff
 from ._markers import EXAMPLE_NAME, PAGE_NAMES, Marker, pair_markers
 from ._readme import find_blocks, find_included_files, render_readme
 from ._run import run
@@ -163,7 +163,12 @@ def sync_examples(config: ProjectConfig, root: Path, test_root: Path | None = No
             position = 0
             for start, end, example in page.blocks:
                 content = _render_example(
-                    example, code.get(example, ""), results, assets_dir, images
+                    example,
+                    code.get(example, ""),
+                    results,
+                    assets_dir,
+                    images,
+                    keep_output=uses_ruff(config),
                 )
                 output += [
                     page.text[position : start.end],
@@ -537,9 +542,13 @@ def _render_example(
     results: Path,
     assets_dir: str,
     images: dict[str, tuple[str, bytes]],
+    *,
+    keep_output: bool,
 ) -> str:
     """
     Render an example's content, adding its images to those given.
+
+    :param keep_output: Whether to prevent ruff from formatting the example's output
     """
     result_dir = _get_result_dir(results, example.test)
     output: list[str] = []
@@ -549,7 +558,7 @@ def _render_example(
         elif item.kind == "stdout":
             stdout = (result_dir / _STDOUT_FILE).read_text(encoding="utf-8")
             if stdout.strip():
-                output.append(_render_fence(stdout, item.lang or _PLAIN))
+                output.append(_render_output(stdout, item.lang or _PLAIN, keep_output))
         else:
             path = result_dir / _FILES_DIR / item.file
             if not path.is_file():
@@ -560,7 +569,7 @@ def _render_example(
             if item.kind == "text":
                 lang = item.lang or _LANGUAGES.get(path.suffix.lower(), _PLAIN)
                 text = _decode(data, example, item.file)
-                output.append(_render_fence(text, lang))
+                output.append(_render_output(text, lang, keep_output))
             else:
                 test, _ = images.setdefault(item.file, (example.test, data))
                 if test != example.test:
@@ -584,6 +593,16 @@ def _decode(data: bytes, example: _Example, file: str) -> str:
     raise ConfigError(
         f"{example.source}: '{file}' isn't text; use 'image:{file}' to show an image"
     )
+
+
+def _render_output(text: str, lang: str, keep: bool) -> str:
+    """
+    Render output of an example, which should be shown as is rather than formatted.
+    """
+    fence = _render_fence(text, lang)
+    if keep and lang in RUFF_LANGUAGES:
+        return f"<!-- fmt: off -->\n{fence}\n<!-- fmt: on -->"
+    return fence
 
 
 def _render_fence(text: str, lang: str) -> str:

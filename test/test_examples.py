@@ -18,7 +18,8 @@ from pyprojkit import (
     tasks,
 )
 from pyprojkit._examples import sync_examples
-from pyprojkit._format import format_markdown
+from pyprojkit._format import format_markdown, format_readme
+from pyprojkit._run import get_env
 from pyprojkit.skill import render_skill
 
 END = "<!-- pyprojkit-example-end -->"
@@ -373,6 +374,59 @@ def test_wrapped():
     sync_examples(config, project)
     assert (page.read_text(), readme.read_text()) == content
     assert sync(config, project, check=True)
+
+
+def test_format_output(project: Path, examples: ProjectConfig):
+    """
+    Output which is Python code isn't formatted, unlike the example's code.
+    """
+    config = _enable_sphinx(examples)
+    (project / "test" / "test_examples.py").write_text(
+        """\
+from pathlib import Path
+
+from pytest import mark
+
+
+@mark.example
+def test_output():
+    print('x  = 1')
+    Path("out.py").write_text("y  = 1")
+"""
+    )
+    page = project / "doc" / "page.md"
+    page.parent.mkdir()
+    start = _start("test_output", show="code stdout[python] text:out.py stdout")
+    page.write_text(f"- Item\n\n  {start}\n  {END}\n\n```python\nz  = 1\n```\n")
+    readme = project / "README.md"
+    readme.write_text(
+        '<!-- pyprojkit-include-start file="doc/page.md" -->\n'
+        "<!-- pyprojkit-include-end -->\n"
+    )
+
+    sync_examples(config, project)
+    content = page.read_text(), readme.read_text()
+    for text in content:
+        assert '  print("x  = 1")\n' in text
+        for output in ("x  = 1", "y  = 1"):
+            assert (
+                f"  <!-- fmt: off -->\n  ```python\n  {output}\n  ```\n"
+                "  <!-- fmt: on -->\n"
+            ) in text
+        # not needed for other languages
+        assert text.count("fmt: off") == 2
+        assert "z = 1" in text
+
+    ruff = ["ruff", "format", "doc"]
+    subprocess.run(ruff, cwd=project, env=get_env(), check=True)
+    format_readme(config, project)
+    assert (page.read_text(), readme.read_text()) == content
+
+    # only added if ruff is used
+    sync_examples(
+        replace(config, tools=replace(config.tools, formatting=None)), project
+    )
+    assert "fmt: off" not in page.read_text()
 
 
 def test_format_excluded(project: Path, config: ProjectConfig):

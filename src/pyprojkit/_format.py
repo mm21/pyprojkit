@@ -14,6 +14,21 @@ from ._run import get_env
 from .config.project import ProjectConfig
 from .config.tools import RuffFormatConfig
 
+RUFF_LANGUAGES = {"py", "py3", "pycon", "pyi", "python", "python3"}
+"""
+Languages of Markdown code blocks which ruff formats.
+"""
+
+
+def uses_ruff(config: ProjectConfig) -> bool:
+    """
+    Check whether ruff's formatter is among the configured formatters.
+    """
+    formatting = config.tools.formatting
+    return formatting is not None and any(
+        isinstance(f, RuffFormatConfig) for f in formatting.formatters
+    )
+
 
 def format_readme(config: ProjectConfig, root: Path):
     """
@@ -40,10 +55,7 @@ def format_markdown(config: ProjectConfig, root: Path, path: Path, text: str) ->
 
     :param path: Path of the file, relative to the project root
     """
-    formatting = config.tools.formatting
-    if formatting is None or not any(
-        isinstance(f, RuffFormatConfig) for f in formatting.formatters
-    ):
+    if not uses_ruff(config):
         return text
     if path != Path("README.md") and not any(
         path.is_relative_to(p) for p in config.get_code_paths(root)

@@ -567,7 +567,7 @@ The `examples` task runs the testcases which are referenced by markers, then upd
 
 Nothing is written if a testcase fails or is skipped, or if a marker is invalid, e.g. if it refers to a testcase, part or file which doesn't exist.
 
-If formatting uses ruff, Python code blocks are formatted as they are by the `format` task. This includes those showing the output of an example.
+If formatting uses ruff, the code of examples is formatted as it is by the `format` task. Output is shown exactly as is: if it's Python code, `<!-- fmt: off -->` and `<!-- fmt: on -->` are added around it.
 
 Images are written to `doc/_static/examples` if Sphinx is enabled, else `assets/examples`; set `ExamplesConfig.assets_dir` to use another directory. Commit them along with the pages. Files there which aren't used by any example are listed in a warning, but not removed.
 
