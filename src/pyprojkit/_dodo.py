@@ -51,7 +51,7 @@ def render_dodo(config: ProjectConfig, root: Path) -> dict[Path, tuple[str, str]
     blocks = {
         "all": lambda: [f"{json.dumps(f'task_{name}')}," for name in names],
         "tasks": lambda: [
-            "factory = TaskFactory()",
+            "factory = pyprojkit.TaskFactory()",
             *(f"task_{name} = factory.create_{name}_task()" for name in names),
         ],
     }

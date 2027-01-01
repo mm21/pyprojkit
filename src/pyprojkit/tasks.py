@@ -4,7 +4,7 @@
 Usage in a project's `dodo.py`:
 
 ```python
-from pyprojkit import TaskFactory
+import pyprojkit
 
 __all__ = [
     # pyprojkit-all-start

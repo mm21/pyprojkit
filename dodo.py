@@ -1,4 +1,4 @@
-from pyprojkit import TaskFactory
+import pyprojkit
 
 __all__ = [
     # pyprojkit-all-start
@@ -17,7 +17,7 @@ __all__ = [
 ]
 
 # pyprojkit-tasks-start
-factory = TaskFactory()
+factory = pyprojkit.TaskFactory()
 task_sync = factory.create_sync_task()
 task_init = factory.create_init_task()
 task_format = factory.create_format_task()

@@ -19,7 +19,7 @@ from pyprojkit._dodo import get_task_names
 from pyprojkit.skill import render_skill
 
 DODO = """\
-from pyprojkit import TaskFactory
+import pyprojkit
 
 __all__ = [
     "task_first",
@@ -41,7 +41,7 @@ task_last = task_first
 """
 
 MINIMAL = """\
-from pyprojkit import TaskFactory
+import pyprojkit
 
 __all__ = [
     "task_first",
@@ -53,7 +53,7 @@ __all__ = [
 ]
 
 # pyprojkit-tasks-start
-factory = TaskFactory()
+factory = pyprojkit.TaskFactory()
 task_sync = factory.create_sync_task()
 task_preflight = factory.create_preflight_task()
 # pyprojkit-tasks-end

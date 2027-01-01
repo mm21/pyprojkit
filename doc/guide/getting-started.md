@@ -35,7 +35,7 @@ config = ProjectConfig(
 `dodo.py`:
 
 ```python
-from pyprojkit import TaskFactory
+import pyprojkit
 
 __all__ = [
     # pyprojkit-all-start
