@@ -155,6 +155,9 @@ def _populate_sandbox(config: ProjectConfig, root: Path, sandbox: Path):
     paths, the package, documentation, images of examples, badges, and generated skills
     and workflows.
     """
+    # ruff only respects .gitignore in what looks like a git repository
+    (sandbox / ".git").mkdir()
+
     for path in root.iterdir():
         if path.is_file():
             shutil.copy2(path, sandbox / path.name)
@@ -208,7 +211,8 @@ def _snapshot(root: Path) -> dict[str, bytes]:
     Get the contents of all files under the given root, keyed by relative path,
     excluding caches and outputs.
     """
-    excluded = {_paths.CACHE_PATH, _paths.OUT_PATH}
+    # ruff creates its default cache directory if not configured to use another
+    excluded = {_paths.CACHE_PATH, _paths.OUT_PATH, Path(".ruff_cache")}
     return {
         rel.as_posix(): path.read_bytes()
         for path in sorted(root.rglob("*"))
@@ -229,7 +233,9 @@ def _compare(old: dict[str, bytes], new: dict[str, bytes]) -> list[str]:
             action = (
                 "created"
                 if path not in old
-                else "removed" if path not in new else "changed"
+                else "removed"
+                if path not in new
+                else "changed"
             )
             print(f"Binary file {path} would be {action}", flush=True)
             continue

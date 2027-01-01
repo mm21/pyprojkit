@@ -61,8 +61,7 @@ def pair_markers(
         if marker.is_start:
             if current:
                 raise ConfigError(
-                    f"{file}: '{current.text}' has no end marker before "
-                    f"'{marker.text}'"
+                    f"{file}: '{current.text}' has no end marker before '{marker.text}'"
                 )
             current = marker
         else:

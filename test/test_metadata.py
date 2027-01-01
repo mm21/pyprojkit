@@ -103,7 +103,7 @@ def test_markers(project: Path, page: Path, config: ProjectConfig):
     assert page.read_text() == f"# Page\n\n{EMPTY}\nText\n"
     sync(config, project)
     assert readme.read_text() == (
-        f"{FILLED}\n" f"{include}# Page\n\n{DESCRIPTION}\n\nText\n{include_end}"
+        f"{FILLED}\n{include}# Page\n\n{DESCRIPTION}\n\nText\n{include_end}"
     )
     assert page.read_text() == f"# Page\n\n{FILLED}\nText\n"
     assert sync(config, project, check=True) is True

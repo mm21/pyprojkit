@@ -13,7 +13,7 @@ from ._workflows import DOCS_WORKFLOW, PREFLIGHT_WORKFLOW, RELEASE_WORKFLOW
 from .config.base import ConfigError
 from .config.github import GitHubConfig
 from .config.project import ProjectConfig
-from .config.tools import BlackConfig
+from .config.tools import BlackConfig, RuffFormatConfig, RuffLintConfig
 
 
 def render_badges(config: ProjectConfig, pyproject: str) -> list[str]:
@@ -46,9 +46,18 @@ def render_badges(config: ProjectConfig, pyproject: str) -> list[str]:
             )
         )
 
-    if tools.formatting and any(
-        isinstance(f, BlackConfig) for f in tools.formatting.formatters
-    ):
+    formatters = tools.formatting.formatters if tools.formatting else ()
+
+    if any(isinstance(f, (RuffLintConfig, RuffFormatConfig)) for f in formatters):
+        badges.append(
+            _render_badge(
+                "Ruff",
+                "https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json",
+                "https://github.com/astral-sh/ruff",
+            )
+        )
+
+    if any(isinstance(f, BlackConfig) for f in formatters):
         badges.append(
             _render_badge(
                 "Code style: black",

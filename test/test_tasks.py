@@ -19,11 +19,13 @@ from pyprojkit import (
     NoxConfig,
     PackageSpec,
     ProjectConfig,
+    RuffFormatConfig,
     SphinxConfig,
     TaskFactory,
     ToolsConfig,
     tasks,
 )
+from pyprojkit._run import run
 
 
 def test_create_all_tasks(project: Path):
@@ -61,9 +63,9 @@ def test_format_task(project: Path):
     cmds = [_py_action(action).args[0] for action in task.actions]
     assert [cmd[0] for cmd in cmds] == [
         "autoflake",
-        "isort",
+        "ruff",
         "docfmt",
-        "black",
+        "ruff",
         "toml-sort",
     ]
 
@@ -71,6 +73,9 @@ def test_format_task(project: Path):
     assert _py_action(task.actions[2]).args[1] == {0}
 
     # existing dirs and root files aggregated
+    assert cmds[1][:3] == ["ruff", "check", "--fix"]
+    assert cmds[3][:2] == ["ruff", "format"]
+
     autoflake_cmd = cmds[0]
     assert "src/fixture_pkg" in autoflake_cmd and "test" in autoflake_cmd
     assert "pyprojconf.py" in autoflake_cmd
@@ -162,7 +167,7 @@ def test_coverage_badge(
     xml_path, badge_path = tmp_path / "coverage.xml", tmp_path / "cov.svg"
     xml_path.write_text(
         f'<coverage complexity="0" {format_attrs(("line", "lines"), *lines)} '
-        f'{format_attrs(("branch", "branches"), *branches)}/>'
+        f"{format_attrs(('branch', 'branches'), *branches)}/>"
     )
     tasks._write_coverage_badge(xml_path, badge_path)
     assert f">{text}<" in badge_path.read_text()
@@ -238,7 +243,7 @@ def test_preflight_task(
     capsys: pytest.CaptureFixture[str],
 ):
     # record commands instead of running them, failing format and pytest
-    cmds = _fake_run(monkeypatch, fail={"isort", "pytest"})
+    cmds = _fake_run(monkeypatch, fail={"ruff", "pytest"})
     monkeypatch.setattr(tasks, "sync", lambda *_: None)
     monkeypatch.setattr(
         tasks,
@@ -255,12 +260,12 @@ def test_preflight_task(
     result = _run_preflight(task)
     assert isinstance(result, TaskFailed)
     assert result.message == (
-        "Failed steps:\n- format: isort failed\n- test: pytest failed"
+        "Failed steps:\n- format: ruff failed\n- test: pytest failed"
     )
     assert [cmd for cmd, _ in cmds] == [
         "mkinit",
         "autoflake",
-        "isort",  # remaining formatters skipped
+        "ruff",  # remaining formatters skipped
         "mypy",
         "pyright",
         "sphinx-build",
@@ -276,16 +281,40 @@ def test_preflight_task(
     cmds.clear()
     result = _run_preflight(task_creator(check=False, no_test=True))
     assert isinstance(result, TaskFailed)
-    assert result.message == "Failed steps:\n- format: isort failed"
+    assert result.message == "Failed steps:\n- format: ruff failed"
     assert [cmd for cmd, _ in cmds] == [
         "mkinit",
         "autoflake",
-        "isort",
+        "ruff",
         "mypy",
         "pyright",
         "sphinx-build",
     ]
     assert "Skipping: nox" in capsys.readouterr().out
+
+
+def test_preflight_check_ruff(
+    project: Path, config: ProjectConfig, tmp_path_factory: pytest.TempPathFactory
+):
+    """
+    Files ignored by git are left alone in the sandbox, as they are in the project.
+    """
+    package = project / "src/fixture_pkg"
+    (project / ".gitignore").write_text("_generated.py\n")
+    (package / "_generated.py").write_text("x  = 1\n")
+    (package / "module.py").write_text("x  = 1\n")
+
+    sandbox = tmp_path_factory.mktemp("sandbox")
+    tasks._populate_sandbox(config, project, sandbox)
+    original = tasks._snapshot(sandbox)
+    cmd = RuffFormatConfig().command(["src"], [])
+    run(cmd, cwd=sandbox)
+
+    # the default cache directory isn't considered a change
+    assert (sandbox / ".ruff_cache").is_dir()
+    assert tasks._compare(original, tasks._snapshot(sandbox)) == [
+        "src/fixture_pkg/module.py"
+    ]
 
 
 def test_preflight_check(
@@ -317,7 +346,7 @@ def test_preflight_check(
     cmds = _fake_run(
         monkeypatch,
         effects={
-            "black": format_init,
+            "ruff": format_init,
             "pytest": write_results,
         },
     )
@@ -347,7 +376,7 @@ def test_preflight_check(
     } == original
     cwds = {cmd: cwd for cmd, cwd in cmds}
     assert cwds["mkinit"] != project
-    assert cwds["black"] == cwds["genbadge"] == cwds["mkinit"]
+    assert cwds["ruff"] == cwds["genbadge"] == cwds["mkinit"]
     assert cwds["mypy"] == cwds["pytest"] == cwds["nox"] == project
 
     # passes once edits are applied

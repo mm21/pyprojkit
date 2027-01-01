@@ -15,6 +15,8 @@ from pyprojkit import (
     PublishConfig,
     ReleaseConfig,
     ReleaseWorkflowConfig,
+    RuffFormatConfig,
+    RuffLintConfig,
     SphinxConfig,
     TestConfig,
     ToolsConfig,
@@ -29,6 +31,7 @@ PYPI_BADGES = [
     "[![PyPI](https://img.shields.io/pypi/v/fixture-pkg?color=%2334D058&label=pypi%20package)](https://pypi.org/project/fixture-pkg)",
 ]
 COVERAGE_BADGE = "[![Coverage](./badges/cov.svg?dummy=8484744)]()"
+RUFF_BADGE = "[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)"
 BLACK_BADGE = "[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)"
 
 WORKFLOW_URL = "https://github.com/me/pkg/actions/workflows/pyprojkit"
@@ -55,7 +58,7 @@ def test_readme(project: Path, config: ProjectConfig):
     readme.write_text(f"# Title\n\n[other] {START}\n{END}\n\nText\n")
     assert sync(config, project, check=True) is False
     sync(config, project)
-    badges = "\n".join([*PYPI_BADGES, COVERAGE_BADGE, BLACK_BADGE])
+    badges = "\n".join([*PYPI_BADGES, COVERAGE_BADGE, RUFF_BADGE])
     assert readme.read_text() == (
         f"# Title\n\n[other] {START}\n{badges} {END}\n\nText\n"
     )
@@ -82,6 +85,14 @@ def test_readme(project: Path, config: ProjectConfig):
             [BLACK_BADGE],
         ),
         (ToolsConfig(formatting=FormattingConfig(formatters=(IsortConfig(),))), []),
+        (
+            ToolsConfig(
+                formatting=FormattingConfig(
+                    formatters=(RuffLintConfig(), RuffFormatConfig())
+                )
+            ),
+            [RUFF_BADGE],
+        ),
     ],
 )
 def test_tools(
@@ -105,7 +116,7 @@ def test_workflows(project: Path, config: ProjectConfig):
     assert _sync_badges(config, project) == [
         *PYPI_BADGES,
         COVERAGE_BADGE,
-        BLACK_BADGE,
+        RUFF_BADGE,
         PREFLIGHT_WORKFLOW_BADGE,
         RELEASE_WORKFLOW_BADGE,
         DOCS_WORKFLOW_BADGE,

@@ -49,7 +49,8 @@ def test_render_managed_content(project: Path, config: ProjectConfig):
     assert "Typing :: Typed" in classifiers
 
     # managed fields
-    assert _get_table(doc, "tool.black")["target-version"] == ["py312", "py313"]
+    assert _get_table(doc, "tool.ruff")["cache-dir"] == "__cache__/ruff"
+    assert _get_table(doc, "tool.ruff.lint")["select"] == ["I"]
     assert _get_table(doc, "tool.pytest.ini_options")["testpaths"] == ["test"]
     assert _get_table(doc, "tool.coverage.run")["data_file"] == "__cache__/.coverage"
     assert _get_table(doc, "tool.doit")["dep_file"] == "__cache__/.doit.db"
@@ -76,10 +77,10 @@ def test_managed_comments(project: Path, config: ProjectConfig):
     assert 'requires-python = ">=3.12,<4.0"  # pyprojkit-managed' in text
     assert '"Programming Language :: Python :: 3.12",  # pyprojkit-managed' in text
     assert 'testpaths = ["test"]  # pyprojkit-managed' in text
-    assert "quiet = true  # pyprojkit-managed" in text
+    assert 'cache-dir = "__cache__/ruff"  # pyprojkit-managed' in text
 
     # tables are no longer marked as a whole
-    assert "[tool.black]  #" not in text
+    assert "[tool.ruff]  #" not in text
     assert "managed by pyprojkit" not in text
 
     # unmanaged content is not marked
@@ -141,18 +142,18 @@ def test_field_preservation(project: Path, config: ProjectConfig):
 
     # add a user-managed field with a comment inside a managed table
     text = path.read_text().replace(
-        "[tool.black]",
-        '[tool.black]\nextend-exclude = "generated"  # ours',
+        "[tool.ruff]",
+        "[tool.ruff]\nline-length = 100  # ours",
     )
     path.write_text(text)
     sync(config, project)
 
     text = path.read_text()
-    assert 'extend-exclude = "generated"  # ours' in text
+    assert "line-length = 100  # ours" in text
     doc = tomlkit.parse(text)
-    black = _get_table(doc, "tool.black")
-    assert black["quiet"] is True
-    assert black["target-version"] == ["py312", "py313"]
+    ruff = _get_table(doc, "tool.ruff")
+    assert ruff["cache-dir"] == "__cache__/ruff"
+    assert ruff["extend-exclude"] == ["*.md"]
 
 
 def test_migration_legacy_format(config: ProjectConfig):
@@ -174,6 +175,10 @@ target-version = ["py311"]
 [tool.custom]
 keep = true
 
+[tool.docfmt]  # managed by pyprojkit
+line-length = 100
+recursive = false
+
 [tool.pyprojkit]  # managed by pyprojkit
 managed = ["tool.black", "tool.docfmt", "tool.pyprojkit"]
 """
@@ -184,9 +189,11 @@ managed = ["tool.black", "tool.docfmt", "tool.pyprojkit"]
     tool = _get_table(doc, "tool")
     assert "pyprojkit" not in tool
     # legacy tables were fully owned: fields not in config are purged
-    black = _get_table(doc, "tool.black")
-    assert "preview" not in black
-    assert black["target-version"] == ["py312", "py313"]
+    docfmt = _get_table(doc, "tool.docfmt")
+    assert "line-length" not in docfmt
+    assert docfmt["recursive"] is True
+    # black is no longer among the recommended formatters
+    assert "black" not in tool
     assert _get_table(doc, "tool.custom")["keep"] is True
 
     assert render(config, new) == new
@@ -198,21 +205,21 @@ def test_out_of_order_tables(config: ProjectConfig):
 name = "fixture-pkg"
 version = "0.1.0"
 
-[tool.black]
-quiet = false
+[tool.ruff]
+cache-dir = "other"
 
 [tool.custom]
 keep = true
 
-[tool.black.extra]
+[tool.ruff.extra]
 foo = 1
 """
     new = render(config, text)
 
-    assert "quiet = true  # pyprojkit-managed" in new
+    assert 'cache-dir = "__cache__/ruff"  # pyprojkit-managed' in new
     doc = tomlkit.parse(new)
     assert _get_table(doc, "tool.custom")["keep"] is True
-    assert _get_table(doc, "tool.black.extra")["foo"] == 1
+    assert _get_table(doc, "tool.ruff.extra")["foo"] == 1
     assert render(config, new) == new
 
 
@@ -250,7 +257,7 @@ def test_purge_dropped_tool(project: Path, config: ProjectConfig):
     tool = _get_table(doc, "tool")
     assert "docfmt" not in tool
     assert "autoflake" not in tool
-    assert "isort" not in tool
+    assert "ruff" not in tool
     assert "black" in tool
     # foreign table survives purge
     assert _get_table(doc, "tool.custom")["keep"] is True
