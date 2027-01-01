@@ -11,14 +11,12 @@ __all__ = [
     # pyprojkit-all-end
 ]
 
-factory = TaskFactory()  # auto-loads ./pyprojconf.py
-
 # pyprojkit-tasks-start
 # pyprojkit-tasks-end
 ```
 
-Sync inserts the tasks enabled by the configuration between the markers, e.g.
-`task_sync = factory.create_sync_task()`.
+Sync inserts a factory, which loads `pyprojconf.py`, and the tasks enabled by the
+configuration between the markers, e.g. `task_sync = factory.create_sync_task()`.
 """
 
 from __future__ import annotations

@@ -16,9 +16,8 @@ __all__ = [
     # pyprojkit-all-end
 ]
 
-factory = TaskFactory()
-
 # pyprojkit-tasks-start
+factory = TaskFactory()
 task_sync = factory.create_sync_task()
 task_init = factory.create_init_task()
 task_format = factory.create_format_task()

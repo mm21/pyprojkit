@@ -11,8 +11,6 @@ __all__ = [
     # pyprojkit-all-end
 ]
 
-factory = TaskFactory()
-
 # pyprojkit-tasks-start
 # pyprojkit-tasks-end
 ```
@@ -31,9 +29,8 @@ __all__ = [
     "task_hello",
 ]
 
-factory = TaskFactory()
-
 # pyprojkit-tasks-start
+factory = TaskFactory()
 task_sync = factory.create_sync_task()
 task_format = factory.create_format_task()
 task_preflight = factory.create_preflight_task()
@@ -44,11 +41,11 @@ def task_hello():
     return {"actions": ["echo hello"]}
 ```
 
-- The `all` markers go inside of the `__all__` list, so that linters and type checkers don't report the tasks as unused. The `tasks` markers go at the top level, below the definition of `factory`, which the inserted tasks use
+- The `all` markers go inside of the `__all__` list, so that linters and type checkers don't report the tasks as unused. The `tasks` markers go at the top level, below the import of `TaskFactory`
 - Everything outside of the markers is left alone. To replace an inserted task, assign it again after the end marker
 - Run `pyprojkit sync` the first time, as `doit sync` isn't defined yet. Also do so after disabling a tool: until its task is removed from `dodo.py`, `doit` fails to load
 
-Both pairs of markers are optional. To only create some tasks, leave them out and create each one yourself, e.g. `task_sync = factory.create_sync_task()`.
+Both pairs of markers are optional. To only create some tasks, leave them out and create each one yourself, e.g. `task_sync = TaskFactory().create_sync_task()`.
 
 | Task | Description |
 | --- | --- |

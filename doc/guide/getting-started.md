@@ -42,8 +42,6 @@ __all__ = [
     # pyprojkit-all-end
 ]
 
-factory = TaskFactory()
-
 # pyprojkit-tasks-start
 # pyprojkit-tasks-end
 ```

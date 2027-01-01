@@ -29,8 +29,6 @@ __all__ = [
     "task_last",
 ]
 
-factory = TaskFactory()
-
 # pyprojkit-tasks-start
 # pyprojkit-tasks-end
 
@@ -54,9 +52,8 @@ __all__ = [
     "task_last",
 ]
 
-factory = TaskFactory()
-
 # pyprojkit-tasks-start
+factory = TaskFactory()
 task_sync = factory.create_sync_task()
 task_preflight = factory.create_preflight_task()
 # pyprojkit-tasks-end
