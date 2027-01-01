@@ -82,12 +82,22 @@ class TestConfig(BaseConfig):
     coverage_run: CoverageRunConfig = field(default_factory=CoverageRunConfig)
     coverage_report: CoverageReportConfig = field(default_factory=CoverageReportConfig)
 
+    parallel_safe: bool = False
+    """
+    Whether multiple runs of the test suite can safely overlap in the same checkout, so
+    that the `preflight` task runs the `test` task and each nox session in parallel.
+
+    Leave disabled if tests would conflict with those of another run, e.g. by using a
+    fixed port, a shared database, or fixed paths in the project.
+    """
+
     @classmethod
     def create_recommended(cls) -> Self:
         return cls(
             pytest=PytestConfig.create_recommended(),
             coverage_run=CoverageRunConfig.create_recommended(),
             coverage_report=CoverageReportConfig.create_recommended(),
+            parallel_safe=True,
         )
 
 
