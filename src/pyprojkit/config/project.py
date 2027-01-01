@@ -46,6 +46,7 @@ __all__ = [
     "SkillConfig",
 ]
 
+_URL_RE = re.compile(r"https?://[^\s<>]+")
 _RELEASE_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 
 
@@ -286,7 +287,9 @@ class ToolsConfig(BaseConfig):
 
     project_metadata: bool = False
     """
-    Whether to write `ProjectConfig.description` to `pyproject.toml`, if configured.
+    Whether to write `ProjectConfig.description` and the documentation link (see
+    `ProjectConfig.documentation_url`) to `pyproject.toml`, as `project.description` and
+    `project.urls`. Each is left alone if not configured.
     """
 
     formatting: FormattingConfig | None = None
@@ -425,6 +428,15 @@ class ProjectConfig:
     GitHub integration: generated workflows.
     """
 
+    documentation_url: str | None = None
+    """
+    Link to the project's documentation. If `GitHubConfig.docs_workflow` is set,
+    defaults to the repository's GitHub Pages site, e.g.
+    `https://me.github.io/my-repo/`; set this if it's elsewhere, such as at a custom
+    domain. Written to `pyproject.toml` if `ToolsConfig.project_metadata` is set; see
+    `process_readme` to insert it in `README.md`.
+    """
+
     process_readme: bool = False
     """
     Whether to replace the content between pairs of marker comments in `README.md` upon
@@ -454,6 +466,10 @@ class ProjectConfig:
     - `level` is the level at which to put the file's top-level (`#`) headings, with
       others shifted accordingly; 1 by default
 
+    `<!-- pyprojkit-documentation-start -->` and `<!-- pyprojkit-documentation-end -->`,
+    each on its own line, insert a paragraph linking to the documentation; see
+    `documentation_url`.
+
     `<!-- pyprojkit-toc-start min=2 max=3 -->` and `<!-- pyprojkit-toc-end -->`, each on
     its own line, insert a table of contents, including headings of included files. It
     can only be inserted once.
@@ -468,6 +484,8 @@ class ProjectConfig:
     """
 
     def __post_init__(self):
+        if (url := self.documentation_url) is not None and not _URL_RE.fullmatch(url):
+            raise ConfigError(f"Invalid documentation_url: {url!r}")
         self._check_github()
         self._check_metadata()
 
@@ -523,6 +541,21 @@ class ProjectConfig:
             )
             for spec in specs
         )
+
+    @property
+    def resolved_documentation_url(self) -> str | None:
+        """
+        Link to the documentation: `documentation_url` if set, else that of the
+        repository's GitHub Pages site if documentation is deployed to it.
+        """
+        if self.documentation_url is not None:
+            return self.documentation_url
+        if self.github is None or self.github.docs_workflow is None:
+            return None
+        owner, name = self.github.repo.split("/")
+        host = f"{owner.lower()}.github.io"
+        # a repository named after the host is served from its root
+        return f"https://{host}/" + ("" if name.lower() == host else f"{name}/")
 
     def get_test_paths(self, root: Path) -> list[Path]:
         """

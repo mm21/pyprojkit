@@ -9,6 +9,7 @@ The sync engine owns:
 
 - A header comment at the top of `pyproject.toml` noting the file is managed (in part) by PyProjKit
 - `project.requires-python`
+- With `tools.project_metadata=True`, which is part of the recommended tools, the [documentation link](#documentation-link) in `project.urls`
 - Python version classifiers (other classifiers are untouched)
 - With `tools.project_metadata=True`, which is part of the recommended tools, `project.description`; see [Description](#project-description)
 - Individual key/value pairs within tool tables, each marked with an inline `# pyprojkit-managed` comment
@@ -97,6 +98,17 @@ To insert a table of contents linking to the README's headings, add these marker
 It's generated after badges and included files are inserted, so it covers the headings of included files. All headings within the given levels are listed, including any before the table of contents. Links use the same anchors as GitHub, with `-1`, `-2`, etc. added to those of repeated headings.
 
 A README can only have one table of contents.
+
+### Link to documentation
+
+To insert a paragraph linking to the documentation, add these markers, each on its own line:
+
+```markdown
+<!-- pyprojkit-documentation-start -->
+<!-- pyprojkit-documentation-end -->
+```
+
+It reads "View the full documentation here:", followed by the [documentation link](#documentation-link).
 
 ### Code examples
 

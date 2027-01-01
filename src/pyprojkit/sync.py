@@ -12,6 +12,7 @@ Managed content:
   project is typed, `Typing :: Typed`; managed classifiers are marked with an inline
   `# pyprojkit-managed` comment and removed when dropped from the configuration. Other
   classifiers are left untouched, as are comments in the list
+- The documentation link in `project.urls`, if enabled and configured
 - An empty `py.typed` file in each package directory, if the project is typed; created
   if missing, but never removed
 - A `.python-version` file at the project root pinning the newest pinned version's exact
@@ -61,7 +62,7 @@ from typing import Any, Iterator
 
 import tomlkit
 from tomlkit import TOMLDocument
-from tomlkit.items import AoT, Null, Table
+from tomlkit.items import AoT, InlineTable, Null, Table
 
 from ._readme import render_pages, render_readme
 from ._run import run
@@ -83,6 +84,9 @@ __all__ = [
 
 _CLASSIFIER_RE = re.compile(r"^Programming Language :: Python :: \d+(\.\d+)?$")
 _TYPED_CLASSIFIER = "Typing :: Typed"
+
+# labels of documentation links recognized by PyPI, normalized
+_DOCUMENTATION_LABELS = {"documentation", "docs"}
 
 _MARKER = "pyprojkit-managed"
 _TRACKED_MARKER = "pyprojkit-tracked"
@@ -136,6 +140,9 @@ def render(config: ProjectConfig, text: str) -> str:
     _update_tracked_markers(doc, tracked)
 
     fields = compute_managed_fields(config)
+    url = config.resolved_documentation_url
+    if config.tools.project_metadata and url is not None:
+        fields["project.urls"] = _get_managed_urls(project, url)
     fields["project"] = {"requires-python": config.requires_python.specifier}
     if config.tools.project_metadata:
         _add_metadata_fields(project, fields, config)
@@ -524,6 +531,39 @@ def _managed_classifiers(config: ProjectConfig) -> set[str]:
     if config.typed:
         managed.add(_TYPED_CLASSIFIER)
     return managed
+
+
+def _get_managed_urls(project: Table, url: str) -> dict[str, str]:
+    """
+    Get the documentation link as a field of `[project.urls]`, converting that to a
+    regular table if needed.
+    """
+    if "urls" in project.get("dynamic", []):
+        raise ConfigError(
+            "'urls' can't be managed since it's listed in project.dynamic; remove it "
+            "from there, or set tools.project_metadata=False"
+        )
+    urls = project.get("urls", {})
+    if isinstance(urls, InlineTable) or any(
+        key is not None and key.key == "urls" and key.is_dotted()
+        for key, _ in project.value.body
+    ):
+        # convert to a regular table: fields of inline tables can't have comments,
+        # and each dotted key is a table of its own
+        table = tomlkit.table()
+        table.update(urls.unwrap())
+        del project["urls"]
+        project["urls"] = table
+    # keep the label of an existing link
+    label = next(
+        (
+            str(key)
+            for key in urls
+            if re.sub(r"[\W_]", "", str(key)).lower() in _DOCUMENTATION_LABELS
+        ),
+        "Documentation",
+    )
+    return {label: url}
 
 
 def _marked_classifiers(array: Any) -> set[str]:

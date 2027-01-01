@@ -67,7 +67,7 @@ test = [
 pyprojkit = "pyprojkit.cli:main"
 
 [project.urls]
-documentation = "https://mm21.github.io/pyprojkit/"
+documentation = "https://mm21.github.io/pyprojkit/"  # pyprojkit-managed
 homepage = "https://github.com/mm21/pyprojkit"
 
 [dependency-groups]
