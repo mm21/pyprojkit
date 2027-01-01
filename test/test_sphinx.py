@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 from sphinx.cmd.build import build_main
 
+from pyprojkit._assets import get_assets
+
 FILES = {
     "src/docpkg/__init__.py": '''\
 """Package."""
@@ -78,9 +80,36 @@ def html(tmp_path_factory: pytest.TempPathFactory) -> Path:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(content)
 
+    # as installed by sync
+    assets = root / "doc" / "_static" / "pyprojkit"
+    assets.mkdir(parents=True)
+    for name, content in get_assets().items():
+        (assets / name).write_text(content)
+
     out = root / "html"
     assert build_main(["-T", "-W", str(root / "doc"), str(out)]) == 0
     return out
+
+
+def test_assets(html: Path):
+    """
+    Assets are added to pages and copied, even if `html_static_path` isn't set.
+    """
+    index = (html / "index.html").read_text()
+    assert re.search(r'<link[^>]* href="_static/pyprojkit/pyprojkit\.css\?v=', index)
+    assert re.search(r'<script src="_static/pyprojkit/pyprojkit\.js\?v=', index)
+    for name, content in get_assets().items():
+        assert (html / "_static" / "pyprojkit" / name).read_text() == content
+
+
+def test_assets_not_installed(tmp_path: Path):
+    doc = tmp_path / "doc"
+    for name, content in FILES.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(content)
+
+    assert build_main(["-T", "-W", str(doc), str(tmp_path / "html")]) == 0
+    assert "pyprojkit.css" not in (tmp_path / "html" / "index.html").read_text()
 
 
 def test_symbols(html: Path):

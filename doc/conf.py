@@ -20,40 +20,45 @@ release = tomllib.loads((DOC_PATH.parent / "pyproject.toml").read_text())["proje
 
 # -- General configuration -----------------------------------------------------
 
-keep_warnings = True
-
+# pyprojkit-general-start
 default_role = "any"
+toc_object_entries_show_parents = "hide"
+# pyprojkit-general-end
 
 extensions = [
+    # pyprojkit-extensions-start
     "myst_parser",
     "pyprojkit.sphinx",
     "sphinx.ext.githubpages",
     "sphinx.ext.intersphinx",
     "sphinx_better_fieldlist",
     "sphinx_copybutton",
+    # pyprojkit-extensions-end
 ]
 
 myst_enable_extensions = [
+    # pyprojkit-myst-extensions-start
+    "attrs_inline",
     "colon_fence",
     "fieldlist",
-    "attrs_inline",
+    # pyprojkit-myst-extensions-end
 ]
 
 # included in other pages
 exclude_patterns = ["_motivation.md"]
 
+# pyprojkit-autodoc2-start
 autodoc2_packages = [
     "../src/pyprojkit",
 ]
-autodoc2_index_template = None
 autodoc2_render_plugin = "pyprojkit.sphinx.MystRenderer"
 autodoc2_output_dir = "api"
+autodoc2_index_template = None
 autodoc2_skip_module_regexes = [r".*\._.*"]
 autodoc2_hidden_objects = ["dunder", "private"]
 autodoc2_class_inheritance = True
 autodoc2_docstrings = "all"
-
-toc_object_entries_show_parents = "hide"
+# pyprojkit-autodoc2-end
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
@@ -61,18 +66,9 @@ intersphinx_mapping = {
 
 # -- Options for HTML output ---------------------------------------------------
 
+# pyprojkit-html-start
 html_baseurl = "https://mm21.github.io/pyprojkit/"
-
 html_theme = "furo"
-
 html_title = f"{project} {release}"
-
 html_static_path = ["_static"]
-
-html_js_files = ["custom.js"]
-
-# -- Custom config -------------------------------------------------------------
-
-
-def setup(app):
-    app.add_css_file("custom.css")
+# pyprojkit-html-end

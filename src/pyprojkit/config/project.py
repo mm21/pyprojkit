@@ -156,9 +156,17 @@ class SphinxConfig(BaseConfig):
     Directory containing sphinx sources.
     """
 
+    builtin_extension: bool = False
+    """
+    Whether the documentation uses pyprojkit's built-in sphinx extension,
+    `pyprojkit.sphinx`, mainly for its autodoc2 renderer. If set, sync installs the
+    extension's CSS and JavaScript in `_static/pyprojkit` in the source directory, and
+    the agent skill explains how to enable the extension in `conf.py`.
+    """
+
     @classmethod
     def create_recommended(cls) -> Self:
-        return cls()
+        return cls(builtin_extension=True)
 
 
 @dataclass(kw_only=True)
