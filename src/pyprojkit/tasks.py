@@ -22,12 +22,16 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,7 +47,7 @@ from ._examples import get_assets_dir, sync_examples
 from ._format import format_readme
 from ._readme import find_included_files
 from ._release import ReleaseError, ReleaseOptions, Releaser
-from ._run import cleanup_dir, run
+from ._run import capture_output, cleanup_dir, get_env, run
 from ._workflows import WORKFLOWS_DIR, WORKFLOWS_PATTERN
 from .config.base import ConfigError
 from .config.project import ProjectConfig, SkillConfig
@@ -109,6 +113,25 @@ def _task_actions(creator: TaskCreator) -> list[_Action]:
     ]
 
 
+def _list_nox_sessions(root: Path) -> list[str]:
+    """
+    Get the names of the sessions which nox runs by default.
+
+    :return: Names, or empty list if they can't be determined
+    """
+    try:
+        result = subprocess.run(
+            ["nox", "--list", "--json"],
+            cwd=root,
+            env=get_env(),
+            capture_output=True,
+            check=True,
+        )
+        return [session["session"] for session in json.loads(result.stdout)]
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return []
+
+
 def _in_ci() -> bool:
     """
     Check whether running in CI, per the `CI` environment variable set by most CI
@@ -133,6 +156,17 @@ def _log_section(title: str) -> Iterator[None]:
         yield
     finally:
         print("::endgroup::", flush=True)
+
+
+def _print_output(output: str):
+    """
+    Print captured output, replacing characters which stdout can't encode.
+    """
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    text = output.encode(encoding, errors="replace").decode(encoding)
+    if text and not text.endswith("\n"):
+        text += "\n"
+    print(text, end="", flush=True)
 
 
 def _write_job_summary(results: dict[str, str], failures: list[str]):
@@ -756,6 +790,11 @@ class TaskFactory:
         in place. Pass `--check` (the default when the `CI` environment variable is set)
         to instead run them on a temporary copy of the project and fail if any file
         would change.
+
+        Steps which don't edit files (analysis, doc, test, nox) run in parallel, using
+        up to `--jobs` jobs (default: number of CPU cores). Each one's output is shown
+        once it finishes. Pass `--jobs 1` to run all steps one at a time. Unless
+        `TestConfig.parallel_safe` is set, test and nox don't overlap each other.
         """
         config, tools = self._config, self._config.tools
 
@@ -815,11 +854,15 @@ class TaskFactory:
             if tools.nox and config.pinned_versions is not None:
                 steps.append(_Step("nox", lambda _: [(run, (["nox"],), {})], test=True))
 
-        def _preflight(check: bool, no_test: bool) -> TaskFailed | None:
+        default_jobs = os.cpu_count() or 1
+
+        def _preflight(check: bool, no_test: bool, jobs: int) -> TaskFailed | None:
+            if jobs < 1:
+                return TaskFailed(f"--jobs must be at least 1, got {jobs}")
             if check:
                 with tempfile.TemporaryDirectory() as tmp:
-                    return self._run_preflight(steps, no_test, Path(tmp))
-            return self._run_preflight(steps, no_test, None)
+                    return self._run_preflight(steps, no_test, jobs, Path(tmp))
+            return self._run_preflight(steps, no_test, jobs, None)
 
         @task_params(
             [
@@ -838,12 +881,22 @@ class TaskFactory:
                     "default": False,
                     "help": "Skip test steps (examples, test, badges, nox)",
                 },
+                {
+                    "name": "jobs",
+                    "long": "jobs",
+                    "type": int,
+                    "default": default_jobs,
+                    "help": "Number of steps to run in parallel, where possible "
+                    "(default: number of CPU cores)",
+                },
             ]
         )
-        def task_preflight(check: bool = False, no_test: bool = False) -> Task:
+        def task_preflight(
+            check: bool = False, no_test: bool = False, jobs: int = default_jobs
+        ) -> Task:
             return Task(
                 "preflight",
-                actions=[(_preflight, (check, no_test))],
+                actions=[(_preflight, (check, no_test, jobs))],
                 targets=[],
                 file_dep=[],
                 verbosity=2,
@@ -852,20 +905,24 @@ class TaskFactory:
 
         return task_preflight
 
+    @property
+    def _parallel_safe(self) -> bool:
+        test = self._config.tools.test
+        return test is not None and test.parallel_safe
+
     def _run_preflight(
-        self, steps: list[_Step], no_test: bool, sandbox: Path | None
+        self, steps: list[_Step], no_test: bool, jobs: int, sandbox: Path | None
     ) -> TaskFailed | None:
         """
         Run preflight steps, editing files in the given sandbox (check mode) if any.
         """
-        results: dict[str, str] = {}
-        failures: list[str] = []
+        # error of each step which ran, if any
+        errors: dict[str, str | None] = {}
 
         def record(name: str, error: str | None):
-            results[name] = "✅ passed" if error is None else "❌ failed"
+            errors[name] = error
             if error is not None:
                 print(f"##### Failed: {name}: {error}", flush=True)
-                failures.append(f"{name}: {error}")
 
         # in check mode, edits are made in the sandbox and compared once all steps have
         # run, as a later step may undo an earlier one's changes (e.g. format reformats
@@ -879,12 +936,7 @@ class TaskFactory:
             sandbox_factory._test_root = self._root
             original = _snapshot(sandbox)
 
-        for step in steps:
-            if no_test and step.test:
-                print(f"##### Skipping: {step.name}", flush=True)
-                results[step.name] = "skipped"
-                continue
-
+        def run_serial(step: _Step):
             with _log_section(f"Step: {step.name}"):
                 if sandbox_factory is not None and step.edits:
                     assert sandbox is not None
@@ -899,10 +951,48 @@ class TaskFactory:
 
             record(step.name, error)
 
+        if jobs > 1 and not no_test and self._parallel_safe:
+            steps = self._split_nox_step(steps)
+
+        enabled: list[_Step] = []
+        for step in steps:
+            if no_test and step.test:
+                print(f"##### Skipping: {step.name}", flush=True)
+            else:
+                enabled.append(step)
+
+        if jobs > 1:
+            # steps which edit files can't overlap with others: they change files which
+            # others read, and the working directory of the whole process in check mode
+            for step in enabled:
+                if step.edits and not step.inputs:
+                    run_serial(step)
+            self._run_parallel([s for s in enabled if not s.edits], jobs, record)
+            for step in enabled:
+                if step.edits and step.inputs:
+                    run_serial(step)
+        else:
+            for step in enabled:
+                run_serial(step)
+
+        names = [step.name for step in steps]
         if sandbox is not None:
             with _log_section("Check: comparing edits"):
                 changed = _compare(original, _snapshot(sandbox))
             record("check", f"would change {', '.join(changed)}" if changed else None)
+            names.append("check")
+
+        # report in step order, regardless of the order in which they finished
+        results: dict[str, str] = {}
+        failures: list[str] = []
+        for name in names:
+            if name not in errors:
+                results[name] = "skipped"
+            elif (error := errors[name]) is None:
+                results[name] = "✅ passed"
+            else:
+                results[name] = "❌ failed"
+                failures.append(f"{name}: {error}")
 
         _write_job_summary(results, failures)
 
@@ -912,6 +1002,80 @@ class TaskFactory:
 
         print("##### All steps passed")
         return None
+
+    def _run_parallel(
+        self,
+        steps: list[_Step],
+        jobs: int,
+        record: Callable[[str, str | None], None],
+    ):
+        """
+        Run steps which don't edit files in parallel, printing the output of each and
+        recording its result once it finishes.
+
+        Test steps only overlap each other if configured as safe to do so.
+        """
+        if not steps:
+            return
+
+        test_lock = threading.Lock()
+
+        def run_step(step: _Step) -> tuple[str | None, str]:
+            exclusive = step.test and not self._parallel_safe
+            guard = test_lock if exclusive else contextlib.nullcontext()
+            with guard, capture_output() as f:
+                error = _run_actions(step.get_actions(self))
+                f.seek(0)
+                return error, f.read().decode(errors="replace")
+
+        names = ", ".join(step.name for step in steps)
+        print(f"##### Running up to {jobs} at a time: {names}", flush=True)
+
+        with ThreadPoolExecutor(max_workers=jobs) as executor:
+            futures = {executor.submit(run_step, step): step for step in steps}
+            try:
+                for future in as_completed(futures):
+                    step = futures[future]
+                    error, output = future.result()
+                    with _log_section(f"Step: {step.name}"):
+                        _print_output(output)
+                    record(step.name, error)
+            except BaseException:
+                # don't start remaining steps, e.g. upon keyboard interrupt
+                executor.shutdown(wait=False, cancel_futures=True)
+                raise
+
+    def _split_nox_step(self, steps: list[_Step]) -> list[_Step]:
+        """
+        Replace the nox step, if any, with one for each Python version so they can run
+        in parallel.
+
+        It's kept as is if nox would run any session besides those created by
+        `NoxFactory`, as sessions may depend on each other.
+        """
+        versions = self._config.pinned_versions
+        if versions is None or not any(step.name == "nox" for step in steps):
+            return steps
+
+        known = {f"test-{versions.patch(v)}" for v in versions.versions}
+        sessions = _list_nox_sessions(self._root)
+        if len(sessions) < 2 or not known.issuperset(sessions):
+            return steps
+
+        def create_step(session: str) -> _Step:
+            return _Step(
+                f"nox ({session})",
+                lambda _: [(run, (["nox", "--session", session],), {})],
+                test=True,
+            )
+
+        result: list[_Step] = []
+        for step in steps:
+            if step.name == "nox":
+                result += [create_step(session) for session in sessions]
+            else:
+                result.append(step)
+        return result
 
     def _require[T](self, value: T | None, name: str) -> T:
         if value is None:

@@ -1,6 +1,8 @@
 import os
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -19,9 +21,11 @@ from pyprojkit import (
     NoxConfig,
     PackageSpec,
     ProjectConfig,
+    PythonVersions,
     RuffFormatConfig,
     SphinxConfig,
     TaskFactory,
+    TestConfig,
     ToolsConfig,
     tasks,
 )
@@ -252,7 +256,7 @@ def test_preflight_task(
     monkeypatch.setattr(tasks, "_normalize_svg", lambda _: None)
 
     task_creator = TaskFactory(config=_enable_all(config)).create_preflight_task()
-    task = task_creator(check=False, no_test=False)
+    task = task_creator(check=False, no_test=False, jobs=1)
     assert task.name == "preflight"
 
     # all steps run in order despite failures, which are reported at the end
@@ -277,7 +281,7 @@ def test_preflight_task(
 
     # test steps skipped
     cmds.clear()
-    result = _run_preflight(task_creator(check=False, no_test=True))
+    result = _run_preflight(task_creator(check=False, no_test=True, jobs=1))
     assert isinstance(result, TaskFailed)
     assert result.message == "Failed steps:\n- format: ruff failed"
     assert [cmd for cmd, _ in cmds] == [
@@ -383,6 +387,154 @@ def test_preflight_check(
     assert "would change" not in capsys.readouterr().out
 
 
+def test_preflight_parallel(
+    project: Path,
+    config: ProjectConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """
+    Steps which don't edit files run at the same time, between those which do, without
+    interleaving their output.
+    """
+    sessions = ["test-3.12.1", "test-3.13.1"]
+    parallel = {"mypy", "sphinx-build", "pytest", *sessions}
+    barrier = threading.Barrier(len(parallel), timeout=30)
+    cmds: list[str] = []
+
+    def fake_run(cmd: list[str], expect_rc: int | set[int] = 0):
+        name = cmd[-1] if cmd[0] == "nox" else cmd[0]
+        cmds.append(name)
+        if name in parallel:
+            # only passes once all are running
+            barrier.wait()
+            code = f"print('{name} 1', flush=True); print('{name} 2')"
+            run([sys.executable, "-c", code])
+        if name in ("sphinx-build", sessions[0]):
+            sys.exit(f"{name} failed")
+
+    monkeypatch.setattr(tasks, "run", fake_run)
+    monkeypatch.setattr(tasks, "sync", lambda *_: None)
+    monkeypatch.setattr(tasks, "_list_nox_sessions", lambda _: sessions)
+    monkeypatch.setattr(
+        tasks, "_write_coverage_badge", lambda *_: cmds.append("genbadge")
+    )
+    monkeypatch.setattr(tasks, "_normalize_svg", lambda _: None)
+    config = replace(
+        _enable_all(config),
+        pinned_python=PythonVersions(
+            3, (12, 13), patch_overrides={(3, 12): "3.12.1", (3, 13): "3.13.1"}
+        ),
+    )
+    task_creator = TaskFactory(config=config).create_preflight_task()
+
+    # failures reported in step order
+    result = _run_preflight(
+        task_creator(check=False, no_test=False, jobs=len(parallel))
+    )
+    assert isinstance(result, TaskFailed)
+    assert result.message == (
+        "Failed steps:\n- doc: sphinx-build failed\n"
+        "- nox (test-3.12.1): test-3.12.1 failed"
+    )
+
+    start = next(i for i, c in enumerate(cmds) if c in parallel)
+    assert cmds[0] == "mkinit"
+    assert "ruff" in cmds[1:start]
+    assert set(cmds[start:-1]) == {*parallel, "pyright"}
+    assert cmds[-1] == "genbadge"
+
+    out = capsys.readouterr().out
+    for name in parallel:
+        assert f"\n{name} 1\n{name} 2\n" in out.replace("\r\n", "\n")
+
+
+def test_preflight_not_parallel_safe(
+    project: Path, config: ProjectConfig, monkeypatch: pytest.MonkeyPatch
+):
+    """
+    Test steps don't overlap each other, but do overlap other steps.
+    """
+    assert not TestConfig().parallel_safe
+    assert TestConfig.create_recommended().parallel_safe
+
+    lock = threading.Lock()
+    barrier = threading.Barrier(3, timeout=30)
+    cmds: list[list[str]] = []
+
+    def fake_run(cmd: list[str], expect_rc: int | set[int] = 0):
+        cmds.append(cmd)
+        if cmd[0] in ("pytest", "nox"):
+            assert lock.acquire(blocking=False), "test steps overlap"
+            # give the other step a chance to overlap
+            time.sleep(0.2)
+            if cmd[0] == "pytest":
+                barrier.wait()
+            lock.release()
+        elif cmd[0] in ("mypy", "sphinx-build"):
+            barrier.wait()
+
+    monkeypatch.setattr(tasks, "run", fake_run)
+    monkeypatch.setattr(tasks, "sync", lambda *_: None)
+    monkeypatch.setattr(tasks, "_write_coverage_badge", lambda *_: None)
+    monkeypatch.setattr(tasks, "_normalize_svg", lambda _: None)
+    config = _enable_all(config)
+    config = replace(config, tools=replace(config.tools, test=TestConfig()))
+    task_creator = TaskFactory(config=config).create_preflight_task()
+
+    assert _run_preflight(task_creator(check=False, no_test=False, jobs=8)) is None
+    assert ["nox"] in cmds  # not split by version
+
+
+@pytest.mark.parametrize(
+    ("sessions", "split"),
+    [
+        (["test-3.12.1", "test-3.13.1"], True),
+        (["test-3.12.1"], False),
+        (["test-3.12.1", "test-3.13.1", "lint"], False),
+        ([], False),
+    ],
+)
+def test_split_nox_step(
+    project: Path,
+    config: ProjectConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    sessions: list[str],
+    split: bool,
+):
+    """
+    Sessions only run separately if they're all known to be independent.
+    """
+    versions = PythonVersions(
+        3, (12, 13), patch_overrides={(3, 12): "3.12.1", (3, 13): "3.13.1"}
+    )
+    monkeypatch.setattr(tasks, "_list_nox_sessions", lambda _: sessions)
+    factory = TaskFactory(config=replace(config, pinned_python=versions))
+    steps = [tasks._Step("test", lambda _: []), tasks._Step("nox", lambda _: [])]
+
+    names = [step.name for step in factory._split_nox_step(steps)]
+    expected = [f"nox ({s})" for s in sessions] if split else ["nox"]
+    assert names == ["test", *expected]
+
+
+def test_list_nox_sessions(project: Path):
+    assert tasks._list_nox_sessions(project) == []  # no noxfile
+
+    (project / "noxfile.py").write_text(
+        "import nox\n\n"
+        "@nox.session(python=['3.12.1', '3.13.1'])\ndef test(session): ...\n\n"
+        "@nox.session(default=False)\ndef other(session): ...\n"
+    )
+    assert tasks._list_nox_sessions(project) == ["test-3.12.1", "test-3.13.1"]
+
+
+def test_preflight_invalid_jobs(project: Path, config: ProjectConfig):
+    task = TaskFactory(config=config).create_preflight_task()(jobs=0)
+    result = _run_preflight(task)
+    assert isinstance(result, TaskFailed)
+    assert result.message == "--jobs must be at least 1, got 0"
+
+
 def test_compare(capsys: pytest.CaptureFixture[str]):
     """
     Binary files are listed rather than diffed.
@@ -411,7 +563,7 @@ def test_preflight_github_actions(
     monkeypatch.setattr(tasks, "sync", lambda *_: None)
 
     task_creator = TaskFactory(config=_enable_all(config)).create_preflight_task()
-    result = _run_preflight(task_creator(check=False, no_test=True))
+    result = _run_preflight(task_creator(check=False, no_test=True, jobs=1))
     assert isinstance(result, TaskFailed)
 
     # failures are printed outside of the group, which is collapsed
@@ -430,10 +582,11 @@ def test_preflight_github_actions(
 @pytest.mark.parametrize(
     ("args", "env", "params"),
     [
-        (["preflight"], None, (False, False)),
-        (["preflight", "--check", "--no-test"], None, (True, True)),
-        (["preflight"], "true", (True, False)),
-        (["preflight"], "false", (False, False)),
+        (["preflight"], None, (False, False, os.cpu_count())),
+        (["preflight", "--check", "--no-test"], None, (True, True, os.cpu_count())),
+        (["preflight", "--jobs", "2"], None, (False, False, 2)),
+        (["preflight"], "true", (True, False, os.cpu_count())),
+        (["preflight"], "false", (False, False, os.cpu_count())),
     ],
 )
 def test_preflight_params(
@@ -441,11 +594,11 @@ def test_preflight_params(
     monkeypatch: pytest.MonkeyPatch,
     args: list[str],
     env: str | None,
-    params: tuple[bool, bool],
+    params: tuple[bool, bool, int],
 ):
     """
     doit passes command-line parameters to the `preflight` task, with check mode
-    defaulting to whether running in CI.
+    defaulting to whether running in CI and jobs to the number of CPU cores.
     """
     if env is None:
         monkeypatch.delenv("CI", raising=False)
