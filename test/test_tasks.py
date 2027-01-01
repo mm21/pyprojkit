@@ -1,9 +1,9 @@
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable
 
 import pytest
 from doit.action import PythonAction
@@ -62,7 +62,6 @@ def test_format_task(project: Path):
     # actions in formatter order
     cmds = [_py_action(action).args[0] for action in task.actions]
     assert [cmd[0] for cmd in cmds] == [
-        "autoflake",
         "ruff",
         "docfmt",
         "ruff",
@@ -70,17 +69,17 @@ def test_format_task(project: Path):
     ]
 
     # docfmt returns 0 when it writes changes in-place
-    assert _py_action(task.actions[2]).args[1] == {0}
+    assert _py_action(task.actions[1]).args[1] == {0}
 
     # existing dirs and root files aggregated
-    assert cmds[1][:3] == ["ruff", "check", "--fix"]
-    assert cmds[3][:2] == ["ruff", "format"]
+    assert cmds[0][:3] == ["ruff", "check", "--fix"]
+    assert cmds[2][:2] == ["ruff", "format"]
 
-    autoflake_cmd = cmds[0]
-    assert "src/fixture_pkg" in autoflake_cmd and "test" in autoflake_cmd
-    assert "pyprojconf.py" in autoflake_cmd
-    assert "pyproject.toml" not in autoflake_cmd
-    assert cmds[4] == ["toml-sort", "-i", "pyproject.toml"]
+    lint_cmd = cmds[0]
+    assert "src/fixture_pkg" in lint_cmd and "test" in lint_cmd
+    assert "pyprojconf.py" in lint_cmd
+    assert "pyproject.toml" not in lint_cmd
+    assert cmds[3] == ["toml-sort", "-i", "pyproject.toml"]
 
 
 def test_test_task(project: Path):
@@ -264,7 +263,6 @@ def test_preflight_task(
     )
     assert [cmd for cmd, _ in cmds] == [
         "mkinit",
-        "autoflake",
         "ruff",  # remaining formatters skipped
         "mypy",
         "pyright",
@@ -284,7 +282,6 @@ def test_preflight_task(
     assert result.message == "Failed steps:\n- format: ruff failed"
     assert [cmd for cmd, _ in cmds] == [
         "mkinit",
-        "autoflake",
         "ruff",
         "mypy",
         "pyright",
@@ -374,7 +371,7 @@ def test_preflight_check(
     assert {
         p: c for p, c in _snapshot(project).items() if "__out__" not in p.parts
     } == original
-    cwds = {cmd: cwd for cmd, cwd in cmds}
+    cwds = dict(cmds)
     assert cwds["mkinit"] != project
     assert cwds["ruff"] == cwds["genbadge"] == cwds["mkinit"]
     assert cwds["mypy"] == cwds["pytest"] == cwds["nox"] == project

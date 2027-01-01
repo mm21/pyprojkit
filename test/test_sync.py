@@ -50,7 +50,14 @@ def test_render_managed_content(project: Path, config: ProjectConfig):
 
     # managed fields
     assert _get_table(doc, "tool.ruff")["cache-dir"] == "__cache__/ruff"
-    assert _get_table(doc, "tool.ruff.lint")["select"] == ["I"]
+    assert _get_table(doc, "tool.ruff.lint")["select"] == [
+        "I",
+        "F",
+        "UP",
+        "B",
+        "C4",
+        "SIM",
+    ]
     assert _get_table(doc, "tool.pytest.ini_options")["testpaths"] == ["test"]
     assert _get_table(doc, "tool.coverage.run")["data_file"] == "__cache__/.coverage"
     assert _get_table(doc, "tool.doit")["dep_file"] == "__cache__/.doit.db"

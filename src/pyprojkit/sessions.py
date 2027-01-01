@@ -12,8 +12,8 @@ test = NoxFactory().create_test_session()
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import nox
 from nox import Session

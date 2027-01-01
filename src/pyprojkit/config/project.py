@@ -6,16 +6,16 @@ from __future__ import annotations
 
 import glob
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Self, Sequence
+from typing import Literal, Self
 
 from .. import _paths
 from ..versions import PythonVersions, PythonVersionSet, RequiresPython
 from .base import BaseConfig, BaseFormatterConfig, ConfigError
 from .github import GitHubConfig
 from .tools import (
-    AutoflakeConfig,
     CoverageReportConfig,
     CoverageRunConfig,
     DocfmtConfig,
@@ -64,7 +64,6 @@ class FormattingConfig(BaseConfig):
     def create_recommended(cls) -> Self:
         return cls(
             formatters=(
-                AutoflakeConfig.create_recommended(),
                 RuffLintConfig.create_recommended(),
                 DocfmtConfig.create_recommended(),
                 RuffFormatConfig.create_recommended(),

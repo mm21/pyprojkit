@@ -5,8 +5,8 @@ Parsing of `pyprojkit-*` marker comments in markdown files, ignoring those in co
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
-from typing import Collection
 
 from .config.base import ConfigError
 

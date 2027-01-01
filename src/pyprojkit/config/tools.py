@@ -116,8 +116,9 @@ class BlackConfig(BaseFormatterConfig):
 @dataclass(kw_only=True)
 class RuffLintConfig(BaseFormatterConfig):
     """
-    Configuration for ruff's linter, which sorts imports and can fix violations of many
-    other rules. The `format` task fails if any violations can't be fixed.
+    Configuration for ruff's linter, which sorts imports, removes unused ones, and fixes
+    violations of many other rules. The `format` task fails if any violations can't be
+    fixed automatically, e.g. unused variables.
     """
 
     table_path: ClassVar[str] = "tool.ruff.lint"
@@ -129,7 +130,16 @@ class RuffLintConfig(BaseFormatterConfig):
 
     @classmethod
     def create_recommended(cls) -> Self:
-        return cls(select=("I",))
+        return cls(
+            select=(
+                "I",  # isort
+                "F",  # pyflakes
+                "UP",  # pyupgrade
+                "B",  # flake8-bugbear
+                "C4",  # flake8-comprehensions
+                "SIM",  # flake8-simplify
+            )
+        )
 
     def command(self, py_paths: list[str], toml_paths: list[str]) -> list[str]:
         return ["ruff", "check", "--fix"] + py_paths

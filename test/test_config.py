@@ -61,7 +61,6 @@ def test_recommended():
     assert tools.formatting is not None
     names = [type(f).__name__ for f in tools.formatting.formatters]
     assert names == [
-        "AutoflakeConfig",
         "RuffLintConfig",
         "DocfmtConfig",
         "RuffFormatConfig",
@@ -93,7 +92,7 @@ def test_to_toml_key_mapping(config: ProjectConfig):
     assert black == {"quiet": True, "target-version": ["py312", "py313"]}
 
     ruff_lint = RuffLintConfig.create_recommended().to_toml(config)
-    assert ruff_lint == {"select": ["I"]}
+    assert ruff_lint == {"select": ["I", "F", "UP", "B", "C4", "SIM"]}
 
     ruff = RuffFormatConfig.create_recommended().to_toml(config)
     assert ruff == {"cache-dir": "__cache__/ruff", "extend-exclude": ["*.md"]}

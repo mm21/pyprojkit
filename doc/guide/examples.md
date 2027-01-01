@@ -50,7 +50,7 @@ def test_read_file(pytestconfig):
     print(len(Path("logo.svg").read_text()))
 ```
 
-If formatting uses autoflake, it may remove variables which are never used, such as one assigned on the last line of an example. To keep one, use it in hidden code.
+With the recommended formatters, the `format` task fails if there are variables which are never used, such as one assigned on the last line of an example. To keep one, use it in hidden code.
 
 ## Showing examples
 

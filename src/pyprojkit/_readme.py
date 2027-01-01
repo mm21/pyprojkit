@@ -10,9 +10,9 @@ import html
 import posixpath
 import re
 import unicodedata
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Mapping
 
 from ._badges import render_badges
 from ._markers import (
