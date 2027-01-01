@@ -11,6 +11,8 @@ from pyprojkit import (
     create_recommended_tools,
 )
 
+pytest_plugins = ["pytester"]
+
 PYPROJECT = """\
 [project]
 classifiers = [

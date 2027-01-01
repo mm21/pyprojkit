@@ -37,6 +37,7 @@ __all__ = [
     "FormattingConfig",
     "TestConfig",
     "DocConfig",
+    "ExamplesConfig",
     "MkinitConfig",
     "SphinxConfig",
     "AnalysisConfig",
@@ -89,6 +90,32 @@ class TestConfig(BaseConfig):
             coverage_run=CoverageRunConfig.create_recommended(),
             coverage_report=CoverageReportConfig.create_recommended(),
         )
+
+
+@dataclass(kw_only=True)
+class ExamplesConfig(BaseConfig):
+    """
+    Configuration for the `examples` task, which runs testcases and inserts their code
+    and output in `README.md` and documentation pages.
+
+    Examples are inserted between pairs of marker comments, each on its own line:
+    `<!-- pyprojkit-example-start test="test/test_examples.py::test_a" -->` and
+    `<!-- pyprojkit-example-end -->`. Those in `README.md` require
+    `ProjectConfig.process_readme`.
+
+    Does nothing if there are no markers. Requires `ToolsConfig.test`.
+    """
+
+    assets_dir: str | None = None
+    """
+    Directory to which images are written, relative to the project root. By default,
+    `_static/examples` in the sphinx source directory if sphinx is enabled, else
+    `assets/examples`.
+    """
+
+    @classmethod
+    def create_recommended(cls) -> Self:
+        return cls()
 
 
 @dataclass(kw_only=True)
@@ -259,6 +286,11 @@ class ToolsConfig(BaseConfig):
 
     formatting: FormattingConfig | None = None
     test: TestConfig | None = None
+    examples: ExamplesConfig | None = None
+    """
+    Enables the `examples` task, if `test` is also set.
+    """
+
     doit: DoitConfig | None = None
     nox: NoxConfig | None = None
     doc: DocConfig | None = None
@@ -275,14 +307,15 @@ class ToolsConfig(BaseConfig):
     def create_recommended(cls) -> Self:
         """
         Enables every tool category, each with its opinionated settings: uv as the
-        workflow tool, formatting, testing, doit, nox, mkinit, static analysis,
-        publishing, releases and the agent skill. Sphinx is left disabled since it needs
-        project-specific settings.
+        workflow tool, formatting, testing, examples, doit, nox, mkinit, static
+        analysis, publishing, releases and the agent skill. Sphinx is left disabled
+        since it needs project-specific settings.
         """
         return cls(
             workflow_tool="uv",
             formatting=FormattingConfig.create_recommended(),
             test=TestConfig.create_recommended(),
+            examples=ExamplesConfig.create_recommended(),
             doit=DoitConfig.create_recommended(),
             nox=NoxConfig.create_recommended(),
             doc=DocConfig.create_recommended(),
@@ -408,6 +441,11 @@ class ProjectConfig:
 
     - `min` and `max` are the heading levels to list, inclusive, from 1 to 6; 2 and 3 by
       default
+
+    `<!-- pyprojkit-example-start test="test/test_examples.py::test_a" -->` and
+    `<!-- pyprojkit-example-end -->`, each on its own line, insert the code and output
+    of a testcase. These are updated by the `examples` task rather than sync; see
+    `ExamplesConfig`.
     """
 
     def __post_init__(self):

@@ -6,30 +6,27 @@ marker comments.
 from __future__ import annotations
 
 import html
+import posixpath
 import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 from ._badges import render_badges
+from ._markers import (
+    EXAMPLE_NAME,
+    FENCE_RE,
+    INLINE_CODE_RE,
+    MARKER_RE,
+    Marker,
+    blank,
+    mask_fences,
+    mask_inline_code,
+    pair_markers,
+)
 from .config.base import ConfigError
 from .config.project import ProjectConfig
-
-_MARKER_RE = re.compile(r"<!--\s*pyprojkit-(?P<body>.*?)\s*-->", re.DOTALL)
-_MARKER_BODY_RE = re.compile(
-    r"(?P<name>[\w-]+)-(?P<kind>start|end)(?P<params>(?:\s+\w+=(?:\"[^\"]*\"|[^\s\"]+))*)"
-)
-_PARAM_RE = re.compile(r"(\w+)=(?:\"([^\"]*)\"|([^\s\"]+))")
-
-# fences may be nested in block quotes and list items
-_FENCE_RE = re.compile(
-    r"(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(?P<fence>`{3,}(?=[^`]*$)|~{3,})(?P<info>.*)"
-)
-_INLINE_CODE_RE = re.compile(
-    r"(?<!`)(?P<ticks>`+)(?!`)(?P<code>(?:(?!\n[ \t]*\n).)+?)(?<!`)(?P=ticks)(?!`)",
-    re.DOTALL,
-)
 
 _FRONT_MATTER_RE = re.compile(r"\A---[ \t]*\n.*?^---[ \t]*(?:\n|\Z)", re.M | re.DOTALL)
 _LABEL_RE = re.compile(r"^\([^()\n]+\)=[ \t]*(?:\n|\Z)", re.MULTILINE)
@@ -48,6 +45,11 @@ _LINK_RE = re.compile(
 # schemes such as `project:` are specific to MyST
 _PORTABLE_LINK_RE = re.compile(
     r"#|//|(?!(?:project|path|inv|myst):)[a-z][a-z\d+.-]*:", re.IGNORECASE
+)
+
+# as rendered in examples
+_EXAMPLE_IMAGE_RE = re.compile(
+    r"^(?P<prefix>[ \t]*(?:!\[.*\]\(|<img src=\"))(?P<path>[^\s)\"]+)", re.MULTILINE
 )
 
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -70,16 +72,7 @@ class _Context:
     config: ProjectConfig
     root: Path
     pyproject: str
-
-
-@dataclass(frozen=True)
-class _Marker:
-    text: str
-    name: str
-    is_start: bool
-    params: dict[str, str]
-    start: int
-    end: int
+    pages: Mapping[Path, str]
 
 
 @dataclass(frozen=True)
@@ -92,18 +85,29 @@ class _Heading:
     anchor: str
 
 
-def render_readme(config: ProjectConfig, root: Path, text: str, pyproject: str) -> str:
+def render_readme(
+    config: ProjectConfig,
+    root: Path,
+    text: str,
+    pyproject: str,
+    pages: Mapping[Path, str] | None = None,
+) -> str:
     """
     Replace the content between each pair of markers in the given README contents. If
-    there are none, the contents are returned as is.
+    there are none, the contents are returned as is. Examples are left as they are,
+    since updating them requires running tests.
 
     :param pyproject: Synced contents of `pyproject.toml`
+    :param pages: Contents to use for included files instead of those on disk, by \
+    resolved path
     """
-    context = _Context(config, root, pyproject)
+    context = _Context(config, root, pyproject, pages or {})
     output: list[str] = []
     position = 0
-    for start, end in _pair_markers(text):
-        if start.name == _TOC_NAME:
+    for start, end in find_blocks(text):
+        if start.name == EXAMPLE_NAME and not config.tools.examples:
+            raise ConfigError(f"README.md: '{start.text}' requires tools.examples")
+        if start.name in (EXAMPLE_NAME, _TOC_NAME):
             continue
         output += [
             text[position : start.end],
@@ -113,81 +117,36 @@ def render_readme(config: ProjectConfig, root: Path, text: str, pyproject: str) 
     return _render_toc("".join([*output, text[position:]]))
 
 
+def find_blocks(text: str) -> list[tuple[Marker, Marker]]:
+    """
+    Get the start and end marker of each block in the given README contents.
+    """
+    return pair_markers(text, "README.md", {*_HANDLERS, _TOC_NAME, EXAMPLE_NAME})
+
+
+def find_included_files(root: Path, text: str) -> list[Path]:
+    """
+    Get the resolved path of each file included in the given README contents.
+    """
+    return [
+        _resolve_include(root, start.params)
+        for start, _ in find_blocks(text)
+        if start.name == "include"
+    ]
+
+
 def _render_toc(text: str) -> str:
     """
     Replace the table of contents, if any, given the README with all other blocks
     rendered.
     """
-    for start, end in _pair_markers(text):
+    for start, end in find_blocks(text):
         if start.name == _TOC_NAME:
             before, after = text[: start.end], text[end.start :]
             # leave out the previous table of contents, so it can't affect the new one
             toc = _render_toc_block(f"{before}\n{after}", start.params)
             return before + toc + after
     return text
-
-
-def _pair_markers(text: str) -> list[tuple[_Marker, _Marker]]:
-    pairs: list[tuple[_Marker, _Marker]] = []
-    current: _Marker | None = None
-
-    for marker in _find_markers(text):
-        if marker.is_start:
-            if current:
-                raise ConfigError(
-                    f"README.md: '{current.text}' has no end marker before "
-                    f"'{marker.text}'"
-                )
-            current = marker
-        else:
-            if current is None or current.name != marker.name:
-                raise ConfigError(f"README.md: '{marker.text}' has no start marker")
-            pairs.append((current, marker))
-            current = None
-
-    if current:
-        raise ConfigError(f"README.md: '{current.text}' has no end marker")
-    names = [start.name for start, _ in pairs]
-    if names.count("badges") > 1:
-        raise ConfigError("README.md: badges can only be inserted once")
-    if names.count(_TOC_NAME) > 1:
-        raise ConfigError("README.md: toc can only be inserted once")
-    return pairs
-
-
-def _find_markers(text: str) -> list[_Marker]:
-    """
-    Find and validate markers outside of code.
-    """
-    markers: list[_Marker] = []
-    for match in _MARKER_RE.finditer(_mask_code(text)):
-        marker = match.group()
-        body = _MARKER_BODY_RE.fullmatch(match["body"])
-        if not body or body["name"] not in {*_HANDLERS, _TOC_NAME}:
-            raise ConfigError(f"README.md: invalid marker '{marker}'")
-
-        name, is_start = body["name"], body["kind"] == "start"
-        params: dict[str, str] = {}
-        for key, quoted, unquoted in _PARAM_RE.findall(body["params"]):
-            if key in params:
-                raise ConfigError(f"README.md: duplicate '{key}' in '{marker}'")
-            params[key] = quoted or unquoted
-        if params and not is_start:
-            raise ConfigError(f"README.md: '{marker}' doesn't take parameters")
-
-        # markdown following a comment at the start of a line isn't rendered
-        line_start = text.rfind("\n", 0, match.start()) + 1
-        line_end = text.find("\n", match.end())
-        after = text[match.end() : line_end if line_end != -1 else len(text)]
-        if after.strip():
-            raise ConfigError(f"README.md: '{marker}' must be at the end of a line")
-        if name != "badges" and text[line_start : match.start()].strip():
-            raise ConfigError(f"README.md: '{marker}' must be on its own line")
-
-        markers.append(
-            _Marker(marker, name, is_start, params, match.start(), match.end())
-        )
-    return markers
 
 
 def _render_badges_block(context: _Context, params: dict[str, str]) -> str:
@@ -204,14 +163,23 @@ def _render_include_block(context: _Context, params: dict[str, str]) -> str:
         raise ConfigError(
             f"README.md: unknown include parameters: {', '.join(unknown)}"
         )
+    file, level = params.get("file", ""), params.get("level", "1")
+    if file and not re.fullmatch(r"[1-6]", level):
+        raise ConfigError(f"README.md: level of '{file}' must be from 1 to 6")
+    path = _resolve_include(context.root, params)
+
+    text = context.pages.get(path)
+    if text is None:
+        text = path.read_text()
+    content = _convert_page(text, file, int(level) - 1)
+    return f"\n{content}\n" if content else "\n"
+
+
+def _resolve_include(root: Path, params: dict[str, str]) -> Path:
     file = params.get("file")
     if not file:
         raise ConfigError("README.md: include requires a 'file' parameter")
-    level = params.get("level", "1")
-    if not re.fullmatch(r"[1-6]", level):
-        raise ConfigError(f"README.md: level of '{file}' must be from 1 to 6")
-
-    root = context.root.resolve()
+    root = root.resolve()
     path = (root / file).resolve()
     if Path(file).is_absolute() or not path.is_relative_to(root):
         raise ConfigError(
@@ -219,9 +187,7 @@ def _render_include_block(context: _Context, params: dict[str, str]) -> str:
         )
     if not path.is_file():
         raise ConfigError(f"README.md: included file '{file}' not found")
-
-    content = _convert_page(path.read_text(), file, int(level) - 1)
-    return f"\n{content}\n" if content else "\n"
+    return path
 
 
 def _render_toc_block(text: str, params: dict[str, str]) -> str:
@@ -253,13 +219,13 @@ def _find_headings(text: str) -> list[_Heading]:
     """
     Get all headings outside of code and comments, in order.
     """
-    masked, _ = _mask_fences(text)
-    code_masked = _mask_inline_code(masked)
+    masked, _ = mask_fences(text)
+    code_masked = mask_inline_code(masked)
     for match in _COMMENT_RE.finditer(code_masked):
         # those within a line are handled along with the heading's other formatting
         if "\n" in match.group():
             start, end = match.span()
-            masked = masked[:start] + _blank(match.group()) + masked[end:]
+            masked = masked[:start] + blank(match.group()) + masked[end:]
 
     found: list[tuple[int, int, str]] = []
     for match in _HEADING_RE.finditer(masked):
@@ -273,7 +239,7 @@ def _find_headings(text: str) -> list[_Heading]:
         is_paragraph = not _COMMENT_RE.sub("", previous).strip() or _HEADING_RE.match(
             previous
         )
-        if is_paragraph and not _FENCE_RE.fullmatch(content):
+        if is_paragraph and not FENCE_RE.fullmatch(content):
             found.append((match.start(), 1 if "=" in underline else 2, content))
 
     labels = {
@@ -318,7 +284,7 @@ def _convert_heading(content: str, labels: set[str]) -> tuple[str, str]:
     def restore_code(text: str, convert: Callable[[re.Match[str]], str]) -> str:
         return re.sub("\0(\\d+)\0", lambda m: convert(code[int(m[1])]), text)
 
-    text = _INLINE_CODE_RE.sub(stash_code, content)
+    text = INLINE_CODE_RE.sub(stash_code, content)
     text = _COMMENT_RE.sub("", text)
     # second pass is for images within links
     for _ in range(2):
@@ -367,7 +333,9 @@ def _convert_page(text: str, file: str, shift: int) -> str:
     headings shifted by the given number of levels.
     """
     text = _FRONT_MATTER_RE.sub("", text)
-    _check_page(text, file)
+    _check_markers(text, file)
+    text, other_text = _convert_examples(text, file)
+    _check_page(other_text, file)
 
     def shift_heading(match: re.Match[str]) -> str:
         if len(match["hashes"]) + shift > 6:
@@ -379,17 +347,53 @@ def _convert_page(text: str, file: str, shift: int) -> str:
     return text.strip("\n")
 
 
+def _convert_examples(text: str, file: str) -> tuple[str, str]:
+    """
+    Strip the markers of a page's examples, and make their images relative to the
+    project root.
+
+    :return: Converted page, and the same without the content of examples
+    """
+    directory = posixpath.dirname(Path(file).as_posix())
+
+    def convert_image(match: re.Match[str]) -> str:
+        path = posixpath.normpath(posixpath.join(directory, match["path"]))
+        return f"{match['prefix']}./{path}"
+
+    converted: list[str] = []
+    other: list[str] = []
+    position = 0
+    for start, end in pair_markers(text, file, {EXAMPLE_NAME}):
+        before = text[position : start.start]
+        content = text[start.end : end.start].strip("\n")
+        content = _sub_outside_fences(_EXAMPLE_IMAGE_RE, convert_image, content)
+        # without the markers, an image tag would include text on the next line
+        separator = "\n" if content and text[end.end :][1:2].strip() else ""
+        # keep the indent of the end marker from adding trailing whitespace
+        converted += [before.rstrip(" \t"), content.rstrip(), separator]
+        other.append(before)
+        position = end.end
+    rest = text[position:]
+    return "".join([*converted, rest]), "".join([*other, rest])
+
+
+def _check_markers(text: str, file: str):
+    """
+    Raise an error if the page has markers other than those of examples.
+    """
+    lines, closed = mask_fences(text)
+    if not closed:
+        raise ConfigError(f"'{file}' has an unclosed code block")
+    for match in MARKER_RE.finditer(mask_inline_code(lines)):
+        if not re.match(rf"{EXAMPLE_NAME}-(?:start|end)\b", match["body"]):
+            raise ConfigError(f"'{file}' can't contain marker '{match.group()}'")
+
+
 def _check_page(text: str, file: str):
     """
     Raise an error if the page has content which can't be included.
     """
-    lines, closed = _mask_fences(text)
-    if not closed:
-        raise ConfigError(f"'{file}' has an unclosed code block")
-    masked = _mask_inline_code(lines)
-
-    if match := _MARKER_RE.search(masked):
-        raise ConfigError(f"'{file}' can't contain marker '{match.group()}'")
+    masked = mask_inline_code(mask_fences(text)[0])
     if match := _DIRECTIVE_RE.search(masked) or _ROLE_RE.search(masked):
         raise ConfigError(
             f"'{file}' can't be included in README.md, as it uses MyST syntax: "
@@ -411,49 +415,13 @@ def _check_page(text: str, file: str):
 def _sub_outside_fences(
     pattern: re.Pattern[str], repl: Callable[[re.Match[str]], str], text: str
 ) -> str:
-    masked, _ = _mask_fences(text)
+    masked, _ = mask_fences(text)
     output: list[str] = []
     position = 0
     for match in pattern.finditer(masked):
         output += [text[position : match.start()], repl(match)]
         position = match.end()
     return "".join([*output, text[position:]])
-
-
-def _mask_code(text: str) -> str:
-    return _mask_inline_code(_mask_fences(text)[0])
-
-
-def _mask_fences(text: str) -> tuple[str, bool]:
-    """
-    Blank out the content of fenced code blocks, preserving offsets. Also get whether
-    all of them are closed.
-    """
-    output: list[str] = []
-    fence: str | None = None
-    for line in text.splitlines(keepends=True):
-        content = line.rstrip("\n")
-        if fence is None:
-            if match := _FENCE_RE.fullmatch(content):
-                fence = match["fence"]
-        else:
-            closing = content.strip(" \t>")
-            if len(closing) >= len(fence) and not closing.strip(fence[0]):
-                fence = None
-            else:
-                line = _blank(line)
-        output.append(line)
-    return "".join(output), fence is None
-
-
-def _mask_inline_code(text: str) -> str:
-    return _INLINE_CODE_RE.sub(
-        lambda m: m["ticks"] + _blank(m["code"]) + m["ticks"], text
-    )
-
-
-def _blank(text: str) -> str:
-    return re.sub(r"[^\n]", " ", text)
 
 
 _TOC_NAME = "toc"

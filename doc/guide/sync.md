@@ -53,6 +53,7 @@ To insert badges chosen based on the rest of the configuration, add these marker
 
 You can add other badges outside of the markers. To show them inline with the generated ones, put the start marker on the same line as the preceding badge: a comment at the start of a line begins a new paragraph.
 
+(included-files)=
 ### Included files
 
 To share content between the README and documentation, write it in a documentation page and include that in the README, with each marker on its own line:
@@ -67,7 +68,7 @@ To share content between the README and documentation, write it in a documentati
 
 Front matter and MyST labels, e.g. `(getting-started)=`, are left out. To link to another page such that it works in both places, give the page a label matching its heading's anchor on GitHub, and link to that: `[Getting started](#getting-started)`.
 
-Sync fails if the file has content which wouldn't work in the README: MyST directives and roles, relative links, headings which would exceed level 6, or underlined headings.
+Sync fails if the file has content which wouldn't work in the README: MyST directives and roles, relative links (besides images of [examples](#example-testcases)), headings which would exceed level 6, or underlined headings.
 
 ### Table of contents
 
@@ -83,6 +84,10 @@ To insert a table of contents linking to the README's headings, add these marker
 It's generated after badges and included files are inserted, so it covers the headings of included files. All headings within the given levels are listed, including any before the table of contents. Links use the same anchors as GitHub, with `-1`, `-2`, etc. added to those of repeated headings.
 
 A README can only have one table of contents.
+
+### Code examples
+
+The code and output of testcases can be inserted as well. These are updated by `doit examples` instead of sync, since it requires running them; see [Example testcases](#example-testcases).
 
 ## Check mode
 

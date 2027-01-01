@@ -9,16 +9,22 @@ import sys
 from pathlib import Path
 
 
-def run(cmd: list[str], expect_rc: int | set[int] = 0):
+def run(
+    cmd: list[str],
+    expect_rc: int | set[int] = 0,
+    *,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+):
     """
     Run command, exiting if the return code is not among the expected ones.
 
-    See `get_env()` for the environment used.
+    See `get_env()` for the environment used, to which `env` is added.
     """
     expect_rcs = expect_rc if isinstance(expect_rc, set) else {expect_rc}
     # flush so this precedes the output of the command
     print(f"=== Running: {cmd}", flush=True)
-    rc = subprocess.call(cmd, env=get_env())
+    rc = subprocess.call(cmd, cwd=cwd, env=get_env() | (env or {}))
     if rc not in expect_rcs:
         sys.exit(f"{cmd[0]} failed: rc={rc}, cmd={cmd}")
 

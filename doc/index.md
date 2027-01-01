@@ -16,6 +16,7 @@ guide/getting-started
 guide/configuration
 guide/sync
 guide/tasks
+guide/examples
 guide/release
 guide/github
 guide/nox
