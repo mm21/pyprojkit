@@ -8,7 +8,9 @@ import pytest
 from pyprojkit import (
     ConfigError,
     ExamplesConfig,
+    FormattingConfig,
     ProjectConfig,
+    RuffFormatConfig,
     SphinxConfig,
     TaskFactory,
     ToolsConfig,
@@ -16,6 +18,8 @@ from pyprojkit import (
     tasks,
 )
 from pyprojkit._examples import sync_examples
+from pyprojkit._format import format_markdown, format_readme
+from pyprojkit._run import get_env
 from pyprojkit.skill import render_skill
 
 END = "<!-- pyprojkit-example-end -->"
@@ -151,9 +155,11 @@ first
   second
 """
 
+
 def nested():
     return f"""{text}
 third"""
+
 
 print(nested())
 Path("doc.md").write_text("# Title\\n\\n```python\\nx = 1\\n```\\n")
@@ -300,6 +306,148 @@ def test_pages(
     sync_examples(examples, project)
     assert "x = 1" in other.read_text()
     assert "x = 1" in readme.read_text()
+
+
+def test_format(project: Path, examples: ProjectConfig):
+    """
+    Formatting pages and updating their examples don't undo each other, and both leave
+    the README consistent with the pages it includes.
+    """
+    config = _enable_sphinx(examples)
+    (project / "test" / "test_examples.py").write_text(
+        """\
+from pytest import mark
+
+
+@mark.example
+def test_wrapped():
+    # fits on one line without the indent
+    values = dict(
+        first_argument="aaaaaaaaaa", second_argument="bbbbbbbbbb", third="ccccc"
+    )
+    print(values)
+"""
+    )
+    page = project / "doc" / "page.md"
+    page.parent.mkdir()
+    page.write_text(
+        f"```python\nx  = 1\n```\n\n{_start('test_wrapped', show='code')}\n{END}\n"
+    )
+    readme = project / "README.md"
+    readme.write_text(
+        "```python\ny  = 2\n```\n\n"
+        '<!-- pyprojkit-include-start file="doc/page.md" -->\n'
+        "<!-- pyprojkit-include-end -->\n"
+    )
+    sync(config, project)
+
+    def run_format():
+        # only formatters relevant to Markdown
+        assert config.tools.formatting
+        formatters = (RuffFormatConfig.create_recommended(),)
+        factory = TaskFactory(
+            config=replace(
+                config,
+                tools=replace(
+                    config.tools, formatting=FormattingConfig(formatters=formatters)
+                ),
+            )
+        )
+        assert (
+            tasks._run_actions(tasks._task_actions(factory.create_format_task()))
+            is None
+        )
+
+    run_format()
+    assert "x = 1" in page.read_text()
+    assert "x = 1" in readme.read_text()
+    assert "y = 2" in readme.read_text()
+    assert sync(config, project, check=True)
+
+    sync_examples(config, project)
+    content = page.read_text(), readme.read_text()
+    for text in content:
+        assert 'values = dict(first_argument="aaaaaaaaaa", second' in text
+
+    run_format()
+    assert (page.read_text(), readme.read_text()) == content
+    sync_examples(config, project)
+    assert (page.read_text(), readme.read_text()) == content
+    assert sync(config, project, check=True)
+
+
+def test_format_output(project: Path, examples: ProjectConfig):
+    """
+    Output which is Python code isn't formatted, unlike the example's code.
+    """
+    config = _enable_sphinx(examples)
+    (project / "test" / "test_examples.py").write_text(
+        """\
+from pathlib import Path
+
+from pytest import mark
+
+
+@mark.example
+def test_output():
+    print('x  = 1')
+    Path("out.py").write_text("y  = 1")
+"""
+    )
+    page = project / "doc" / "page.md"
+    page.parent.mkdir()
+    start = _start("test_output", show="code stdout[python] text:out.py stdout")
+    page.write_text(f"- Item\n\n  {start}\n  {END}\n\n```python\nz  = 1\n```\n")
+    readme = project / "README.md"
+    readme.write_text(
+        '<!-- pyprojkit-include-start file="doc/page.md" -->\n'
+        "<!-- pyprojkit-include-end -->\n"
+    )
+
+    sync_examples(config, project)
+    content = page.read_text(), readme.read_text()
+    for text in content:
+        assert '  print("x  = 1")\n' in text
+        for output in ("x  = 1", "y  = 1"):
+            assert (
+                f"  <!-- fmt: off -->\n  ```python\n  {output}\n  ```\n"
+                "  <!-- fmt: on -->\n"
+            ) in text
+        # not needed for other languages
+        assert text.count("fmt: off") == 2
+        assert "z = 1" in text
+
+    ruff = ["ruff", "format", "doc"]
+    subprocess.run(ruff, cwd=project, env=get_env(), check=True)
+    format_readme(config, project)
+    assert (page.read_text(), readme.read_text()) == content
+
+    # only added if ruff is used
+    sync_examples(
+        replace(config, tools=replace(config.tools, formatting=None)), project
+    )
+    assert "fmt: off" not in page.read_text()
+
+
+def test_format_excluded(project: Path, config: ProjectConfig):
+    """
+    Markdown files can be excluded, including the README.
+    """
+    text = "```python\nx  = 1\n```\n"
+    path = Path("README.md")
+    pyproject = project / "pyproject.toml"
+    original = pyproject.read_text()
+    pyproject.write_text(f'{original}\n[tool.ruff]\nextend-exclude = ["*.md"]\n')
+    assert format_markdown(config, project, path, text) == text
+
+    pyproject.write_text(original)
+    assert format_markdown(config, project, path, text) != text
+    # not among the code paths
+    assert format_markdown(config, project, Path("other/a.md"), text) == text
+
+    pyproject.write_text(f"{original}\n[tool.ruff]\nextend-exclude = 1\n")
+    with pytest.raises(SystemExit, match="ruff failed"):
+        format_markdown(config, project, path, text)
 
 
 def test_page_description(project: Path, examples: ProjectConfig):

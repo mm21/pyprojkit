@@ -7,11 +7,11 @@ global in a module shared across projects, enabling just the tools you want:
 ```python
 from pyprojkit import (
     AnalysisConfig,
-    BlackConfig,
     FormattingConfig,
-    IsortConfig,
     PyrightConfig,
     PytestConfig,
+    RuffFormatConfig,
+    RuffLintConfig,
     TestConfig,
     ToolsConfig,
 )
@@ -21,8 +21,8 @@ def create_mycompany_tools() -> ToolsConfig:
     return ToolsConfig(
         formatting=FormattingConfig(
             formatters=(
-                IsortConfig(profile="black"),
-                BlackConfig(),
+                RuffLintConfig(select=("I",)),
+                RuffFormatConfig(),
             )
         ),
         test=TestConfig(pytest=PytestConfig(addopts="-v")),

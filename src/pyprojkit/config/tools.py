@@ -21,6 +21,8 @@ __all__ = [
     "AutoflakeConfig",
     "IsortConfig",
     "BlackConfig",
+    "RuffLintConfig",
+    "RuffFormatConfig",
     "DocfmtConfig",
     "TomlSortConfig",
     "PytestConfig",
@@ -112,6 +114,60 @@ class BlackConfig(BaseFormatterConfig):
 
 
 @dataclass(kw_only=True)
+class RuffLintConfig(BaseFormatterConfig):
+    """
+    Configuration for ruff's linter, which sorts imports, removes unused ones, and fixes
+    violations of many other rules. The `format` task fails if any violations can't be
+    fixed automatically, e.g. unused variables.
+    """
+
+    table_path: ClassVar[str] = "tool.ruff.lint"
+
+    select: tuple[str, ...] | None = None
+    """
+    Rules to enable, e.g. `("I",)` for sorting imports; when unset, ruff's defaults.
+    """
+
+    @classmethod
+    def create_recommended(cls) -> Self:
+        return cls(
+            select=(
+                "I",  # isort
+                "F",  # pyflakes
+                "UP",  # pyupgrade
+                "B",  # flake8-bugbear
+                "C4",  # flake8-comprehensions
+                "SIM",  # flake8-simplify
+            )
+        )
+
+    def command(self, py_paths: list[str], toml_paths: list[str]) -> list[str]:
+        return ["ruff", "check", "--fix"] + py_paths
+
+
+@dataclass(kw_only=True)
+class RuffFormatConfig(BaseFormatterConfig):
+    """
+    Configuration for ruff's formatter, which formats code; nearly identical to black.
+    Also formats Python code blocks in Markdown files, including `README.md`.
+
+    Settings are top-level ones, also used by the linter. `target-version` isn't set
+    since ruff infers it from `requires-python`.
+    """
+
+    table_path: ClassVar[str] = "tool.ruff"
+
+    cache_dir: str | None = field(default=None, metadata={"toml": "cache-dir"})
+
+    @classmethod
+    def create_recommended(cls) -> Self:
+        return cls(cache_dir=str(_paths.RUFF_CACHE_PATH))
+
+    def command(self, py_paths: list[str], toml_paths: list[str]) -> list[str]:
+        return ["ruff", "format"] + py_paths
+
+
+@dataclass(kw_only=True)
 class DocfmtConfig(BaseFormatterConfig):
     """
     Configuration for docfmt, which formats docstrings.
@@ -123,7 +179,8 @@ class DocfmtConfig(BaseFormatterConfig):
     # in check mode and 2 is an error, so only 0 is expected here
     expect_rc: ClassVar[frozenset[int]] = frozenset({0})
 
-    # line length is left unset: docfmt picks it up from `[tool.black]`
+    # line length is left unset: docfmt picks it up from `[tool.black]` if set there, but
+    # not from `[tool.ruff]`
     in_place: bool | None = field(default=None, metadata={"toml": "in-place"})
     recursive: bool | None = None
     summary_on_own_line: bool | None = field(

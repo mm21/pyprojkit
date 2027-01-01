@@ -126,9 +126,9 @@ def test_aliases(html: Path):
     models = (html / "build/docpkg/docpkg.models.html").read_text()
     text = re.sub(r"<[^>]+>|\s", "", models[models.index('id="docpkg.models.Model"') :])
 
-    assert (
-        "Aliases:docpkg.Modeldocpkg.Renameddocpkg.star.ModelAmodel." in text
-    ), "expected public paths only"
+    assert "Aliases:docpkg.Modeldocpkg.Renameddocpkg.star.ModelAmodel." in text, (
+        "expected public paths only"
+    )
     assert text.count("Aliases:") == 1
 
 

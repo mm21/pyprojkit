@@ -44,10 +44,8 @@ essentials = [
   "pyprojkit[analysis,format,init,release,test]"
 ]
 format = [
-  "autoflake>=2.3.1,<3",
-  "black>=25.1.0,<26",
   "docfmt>=0.3.0,<0.4.0",
-  "isort>=6.0.1,<7"
+  "ruff>=0.17.8,<0.18"
 ]
 init = [
   "mkinit>=1.3.0,<2"
@@ -87,20 +85,6 @@ dev = [
 build-backend = "uv_build"  # pyprojkit-tracked
 requires = ["uv_build>=0.13.5,<0.14.0"]  # pyprojkit-tracked
 
-[tool.autoflake]
-in_place = true  # pyprojkit-managed
-recursive = true  # pyprojkit-managed
-remove-all-unused-imports = true  # pyprojkit-managed
-remove-unused-variables = true  # pyprojkit-managed
-
-[tool.black]
-quiet = true  # pyprojkit-managed
-target-version = [
-  "py312",
-  "py313",
-  "py314"
-]  # pyprojkit-managed
-
 [tool.coverage.report]
 exclude_lines = [
   "if TYPE_CHECKING:",
@@ -119,10 +103,6 @@ summary-on-own-line = true  # pyprojkit-managed
 [tool.doit]
 dep_file = "__cache__/.doit.db"  # pyprojkit-managed
 verbosity = 2  # pyprojkit-managed
-
-[tool.isort]
-profile = "black"  # pyprojkit-managed
-quiet = true  # pyprojkit-managed
 
 [tool.mypy]
 check_untyped_defs = true  # pyprojkit-managed
@@ -143,6 +123,19 @@ pythonVersion = "3.12"  # pyprojkit-managed
 addopts = "--import-mode=importlib -s -v -rA"  # pyprojkit-managed
 cache_dir = "__cache__/pytest"  # pyprojkit-managed
 testpaths = ["test"]  # pyprojkit-managed
+
+[tool.ruff]
+cache-dir = "__cache__/ruff"  # pyprojkit-managed
+
+[tool.ruff.lint]
+select = [
+  "I",
+  "F",
+  "UP",
+  "B",
+  "C4",
+  "SIM"
+]  # pyprojkit-managed
 
 [tool.tomlsort]
 sort_first = [

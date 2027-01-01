@@ -50,7 +50,7 @@ def test_read_file(pytestconfig):
     print(len(Path("logo.svg").read_text()))
 ```
 
-If formatting uses autoflake, it may remove variables which are never used, such as one assigned on the last line of an example. To keep one, use it in hidden code.
+With the recommended formatters, the `format` task fails if there are variables which are never used, such as one assigned on the last line of an example. To keep one, use it in hidden code.
 
 ## Showing examples
 
@@ -83,6 +83,8 @@ A testcase can be shown in several places, e.g. to have other text between its c
 The `examples` task runs the testcases which are referenced by markers, then updates `README.md`, the files it includes, and all `.md` files in the Sphinx source directory. Examples in `README.md` require `process_readme=True`. When a page with examples is [included](#included-files) in the README, it's updated there too.
 
 Nothing is written if a testcase fails or is skipped, or if a marker is invalid, e.g. if it refers to a testcase, part or file which doesn't exist.
+
+If formatting uses ruff, the code of examples is formatted as it is by the `format` task. Output is shown exactly as is: if it's Python code, `<!-- fmt: off -->` and `<!-- fmt: on -->` are added around it.
 
 Images are written to `doc/_static/examples` if Sphinx is enabled, else `assets/examples`; set `ExamplesConfig.assets_dir` to use another directory. Commit them along with the pages. Files there which aren't used by any example are listed in a warning, but not removed.
 

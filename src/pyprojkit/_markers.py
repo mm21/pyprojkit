@@ -5,8 +5,8 @@ Parsing of `pyprojkit-*` marker comments in markdown files, ignoring those in co
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
-from typing import Collection
 
 from .config.base import ConfigError
 
@@ -61,8 +61,7 @@ def pair_markers(
         if marker.is_start:
             if current:
                 raise ConfigError(
-                    f"{file}: '{current.text}' has no end marker before "
-                    f"'{marker.text}'"
+                    f"{file}: '{current.text}' has no end marker before '{marker.text}'"
                 )
             current = marker
         else:

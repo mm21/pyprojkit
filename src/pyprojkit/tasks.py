@@ -27,9 +27,10 @@ import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterator, Sequence
+from typing import Any
 
 from doit import task_params
 from doit.action import PythonAction
@@ -39,6 +40,7 @@ from doit.tools import create_folder
 
 from . import _paths
 from ._examples import get_assets_dir, sync_examples
+from ._format import format_readme
 from ._readme import find_included_files
 from ._release import ReleaseError, ReleaseOptions, Releaser
 from ._run import cleanup_dir, run
@@ -155,6 +157,9 @@ def _populate_sandbox(config: ProjectConfig, root: Path, sandbox: Path):
     paths, the package, documentation, images of examples, badges, and generated skills
     and workflows.
     """
+    # ruff only respects .gitignore in what looks like a git repository
+    (sandbox / ".git").mkdir()
+
     for path in root.iterdir():
         if path.is_file():
             shutil.copy2(path, sandbox / path.name)
@@ -208,7 +213,8 @@ def _snapshot(root: Path) -> dict[str, bytes]:
     Get the contents of all files under the given root, keyed by relative path,
     excluding caches and outputs.
     """
-    excluded = {_paths.CACHE_PATH, _paths.OUT_PATH}
+    # ruff creates its default cache directory if not configured to use another
+    excluded = {_paths.CACHE_PATH, _paths.OUT_PATH, Path(".ruff_cache")}
     return {
         rel.as_posix(): path.read_bytes()
         for path in sorted(root.rglob("*"))
@@ -229,7 +235,9 @@ def _compare(old: dict[str, bytes], new: dict[str, bytes]) -> list[str]:
             action = (
                 "created"
                 if path not in old
-                else "removed" if path not in new else "changed"
+                else "removed"
+                if path not in new
+                else "changed"
             )
             print(f"Binary file {path} would be {action}", flush=True)
             continue
@@ -368,7 +376,8 @@ class TaskFactory:
 
     def create_format_task(self) -> TaskCreator:
         """
-        Create `format` task which runs the configured formatters.
+        Create `format` task which runs the configured formatters, then updates files
+        included in `README.md`.
         """
         config, root = self._config, self._root
         formatting = self._require(config.tools.formatting, "tools.formatting")
@@ -377,13 +386,16 @@ class TaskFactory:
             # aggregate files to format
             py_paths, toml_paths = _split_code_paths(config.get_code_paths(root))
 
-            actions = [
+            actions: list[_Action] = [
                 (
                     run,
                     (formatter.command(py_paths, toml_paths), set(formatter.expect_rc)),
+                    {},
                 )
                 for formatter in formatting.formatters
             ]
+            # included files may have been formatted
+            actions.append((format_readme, (config, root), {}))
 
             return Task(
                 "format",

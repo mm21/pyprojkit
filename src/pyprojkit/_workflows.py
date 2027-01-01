@@ -5,7 +5,8 @@ Rendering of generated GitHub workflows.
 from __future__ import annotations
 
 import re
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 import tomlkit
 import yaml

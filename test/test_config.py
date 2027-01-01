@@ -19,6 +19,8 @@ from pyprojkit import (
     PythonVersionSet,
     RequiresPython,
     ResolvedPackage,
+    RuffFormatConfig,
+    RuffLintConfig,
     TomlSortConfig,
     ToolsConfig,
     create_recommended_tools,
@@ -59,10 +61,9 @@ def test_recommended():
     assert tools.formatting is not None
     names = [type(f).__name__ for f in tools.formatting.formatters]
     assert names == [
-        "AutoflakeConfig",
-        "IsortConfig",
+        "RuffLintConfig",
         "DocfmtConfig",
-        "BlackConfig",
+        "RuffFormatConfig",
         "TomlSortConfig",
     ]
     assert tools.mkinit is not None
@@ -90,6 +91,12 @@ def test_to_toml_key_mapping(config: ProjectConfig):
     black = BlackConfig.create_recommended().to_toml(config)
     assert black == {"quiet": True, "target-version": ["py312", "py313"]}
 
+    ruff_lint = RuffLintConfig.create_recommended().to_toml(config)
+    assert ruff_lint == {"select": ["I", "F", "UP", "B", "C4", "SIM"]}
+
+    ruff = RuffFormatConfig.create_recommended().to_toml(config)
+    assert ruff == {"cache-dir": "__cache__/ruff"}
+
     tomlsort = TomlSortConfig.create_recommended().to_toml(config)
     assert tomlsort == {
         "sort_first": ["project", "dependency-groups", "build-system"],
@@ -114,6 +121,16 @@ def test_formatter_commands():
     py, toml = ["a.py", "src"], ["pyproject.toml"]
     assert AutoflakeConfig().command(py, toml) == ["autoflake", "a.py", "src"]
     assert TomlSortConfig().command(py, toml) == ["toml-sort", "-i", "pyproject.toml"]
+    assert IsortConfig().command(py, toml) == ["isort", "a.py", "src"]
+    assert BlackConfig().command(py, toml) == ["black", "a.py", "src"]
+    assert RuffLintConfig().command(py, toml) == [
+        "ruff",
+        "check",
+        "--fix",
+        "a.py",
+        "src",
+    ]
+    assert RuffFormatConfig().command(py, toml) == ["ruff", "format", "a.py", "src"]
     assert DocfmtConfig().command(py, toml) == ["docfmt", "a.py", "src"]
     assert DocfmtConfig().expect_rc == {0}
 

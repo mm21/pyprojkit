@@ -48,7 +48,7 @@ class BaseConfig(ABC):
 class BaseToolConfig(BaseConfig):
     """
     Configuration for a tool which reads its settings from a table in `pyproject.toml`,
-    e.g. `[tool.black]`.
+    e.g. `[tool.ruff]`.
 
     Dataclass fields map to table entries; a field whose name differs from its TOML key
     declares the key via `field(metadata={"toml": "some-key"})`. Fields set to `None`

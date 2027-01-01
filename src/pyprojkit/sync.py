@@ -57,8 +57,9 @@ import contextlib
 import difflib
 import re
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import tomlkit
 from tomlkit import TOMLDocument
@@ -669,7 +670,7 @@ def _scan_legacy_fields(doc: TOMLDocument) -> set[tuple[str, str]]:
     except (KeyError, TypeError):
         return set()
 
-    tables = {path: table for path, table in _walk_tables(doc)}
+    tables = dict(_walk_tables(doc))
     marked: set[tuple[str, str]] = set()
     for path in legacy_paths:
         if path == "tool.pyprojkit" or (table := tables.get(path)) is None:

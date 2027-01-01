@@ -8,7 +8,7 @@ Development workflow toolkit for Python projects
 [![Python versions](https://img.shields.io/pypi/pyversions/pyprojkit.svg)](https://pypi.org/project/pyprojkit)
 [![PyPI](https://img.shields.io/pypi/v/pyprojkit?color=%2334D058&label=pypi%20package)](https://pypi.org/project/pyprojkit)
 [![Coverage](./badges/cov.svg?dummy=8484744)]()
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Preflight](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-preflight.yml/badge.svg?branch=main)](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-preflight.yml)
 [![Release](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-release.yml/badge.svg)](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-release.yml)
 [![Docs](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-docs.yml/badge.svg)](https://github.com/mm21/pyprojkit/actions/workflows/pyprojkit-docs.yml) <!-- pyprojkit-badges-end -->
@@ -48,7 +48,7 @@ View the full documentation here: <https://mm21.github.io/pyprojkit/>
 ## Motivation
 
 <!-- pyprojkit-include-start file="doc/_motivation.md" -->
-Every Python project accumulates the same development workflow boilerplate: formatter settings in `pyproject.toml`, supported Python versions repeated across classifiers, `requires-python`, black's `target-version`, and the testing matrix, plus a `dodo.py` and `noxfile.py` that look nearly identical from project to project. Keeping all of it consistent — and keeping it up to date as tools and Python versions evolve — is tedious and error-prone.
+Every Python project accumulates the same development workflow boilerplate: formatter settings in `pyproject.toml`, supported Python versions repeated across classifiers, `requires-python`, mypy's `python_version`, and the testing matrix, plus a `dodo.py` and `noxfile.py` that look nearly identical from project to project. Keeping all of it consistent — and keeping it up to date as tools and Python versions evolve — is tedious and error-prone.
 
 PyProjKit centralizes all of this. Each project declares its configuration exactly once in a `pyprojconf.py` at the project root; PyProjKit then:
 
@@ -56,7 +56,7 @@ PyProjKit centralizes all of this. Each project declares its configuration exact
 2. **Provides `doit` task factories**: format, test, badges, publish, and more, pre-wired to sensible conventions.
 3. **Provides `nox` session factories**: a test session across all supported Python versions, pinned to exact patch releases.
 
-Supported Python versions are declared once and drive everything: classifiers, `requires-python`, black's `target-version`, mypy's `python_version`, and the nox interpreter matrix.
+Supported Python versions are declared once and drive everything: classifiers, `requires-python`, mypy's `python_version`, and the nox interpreter matrix.
 <!-- pyprojkit-include-end -->
 
 <!-- pyprojkit-include-start file="doc/guide/getting-started.md" level=2 -->
@@ -139,7 +139,8 @@ To exclude known-broken minor versions, use `RequiresPython((3, 12), exclude=[(3
 `min` and `max` also accept (major, minor, patch), e.g. when a dependency requires a specific patch release:
 
 ```python
-requires_python = RequiresPython((3, 13, 7), max=(3, 14))  # requires-python = ">=3.13.7,<3.14"
+# requires-python = ">=3.13.7,<3.14"
+requires_python = RequiresPython((3, 13, 7), max=(3, 14))
 pinned_python = PythonVersions(3, (13, 13))
 ```
 
@@ -153,7 +154,7 @@ pinned_python = PythonVersions(3, (12, 14))
 `requires_python` drives `requires-python`. `pinned_python` drives:
 
 - Trove classifiers (`Programming Language :: Python :: 3.12`, ...)
-- black's `target-version` (`["py312", "py313", "py314"]`)
+- black's `target-version` (`["py312", "py313", "py314"]`), if used; ruff infers it from `requires-python` instead
 - mypy's `python_version` (`3.12`, the lowest pinned version)
 - nox interpreter pins (`3.12.13`, `3.13.13`, `3.14.6`)
 - with `python_version_file=True`, a `.python-version` file at the project root pinning the newest pinned version's exact patch release (`3.14.6`, the same as its nox pin), picked up by uv and pyenv
@@ -189,7 +190,7 @@ Tool configurations are grouped by category under `ToolsConfig`. Every category 
 
 - `workflow_tool`: `"uv"` or `"poetry"`, the tool managing the project environment; commands in the agent skill are run through it, e.g. `uv run doit test`
 - `project_metadata`: whether to write the [description](#project-description) and [documentation link](#documentation-link) to `pyproject.toml`
-- `formatting`: ordered chain of formatters, e.g. autoflake &rarr; isort &rarr; docfmt &rarr; black &rarr; toml-sort
+- `formatting`: ordered chain of formatters, e.g. ruff (linter) &rarr; docfmt &rarr; ruff (formatter) &rarr; toml-sort
 - `test`: pytest + coverage settings
 - `examples`: where to put images generated by [examples](#example-testcases)
 - `doit`, `nox`: cache locations and backends
@@ -229,9 +230,12 @@ config = ProjectConfig(
 To tweak a managed value, replace it in the tool's config:
 
 ```python
-tools=replace(
-    create_recommended_tools(),
-    test=TestConfig(pytest=PytestConfig(addopts="-x")),
+config = ProjectConfig(
+    ...,
+    tools=replace(
+        create_recommended_tools(),
+        test=TestConfig(pytest=PytestConfig(addopts="-x")),
+    ),
 )
 ```
 
@@ -247,6 +251,38 @@ test = replace(
 ```
 
 Any percentage is accepted, but `100` is recommended: with a lower threshold, deleting covered code (e.g. in a refactor) can cause a failure even if all new code is covered.
+
+The `format` task uses ruff to fix violations of these [rules](https://docs.astral.sh/ruff/rules/) by default: `I` (import sorting), `F`, `UP`, `B`, `C4`, and `SIM`. It fails if there are any which can't be fixed automatically, such as unused variables. To choose different rules, set `RuffLintConfig.select`:
+
+```python
+from pyprojkit import (
+    DocfmtConfig,
+    FormattingConfig,
+    RuffFormatConfig,
+    RuffLintConfig,
+    TomlSortConfig,
+)
+
+formatting = FormattingConfig(
+    formatters=(
+        RuffLintConfig(select=("I", "F")),
+        DocfmtConfig.create_recommended(),
+        RuffFormatConfig.create_recommended(),
+        TomlSortConfig.create_recommended(),
+    )
+)
+```
+
+To ignore individual rules, add `ignore` to `[tool.ruff.lint]` in `pyproject.toml`.
+
+Ruff also formats Python code blocks in `README.md` and in Markdown files within the formatted directories, e.g. `doc`. Each block is formatted like a module, so an argument such as `tools=...` on its own becomes an assignment: show it within a call instead. To leave a block as it is, put it between `<!-- fmt: off -->` and `<!-- fmt: on -->`. To leave all Markdown files as they are, exclude them in `pyproject.toml`:
+
+```toml
+[tool.ruff]
+extend-exclude = ["*.md"]
+```
+
+To use autoflake, black, or isort instead of ruff, use `AutoflakeConfig`, `BlackConfig`, or `IsortConfig`, and add the tools to your development dependencies: the `format` extra doesn't include them.
 
 Anything PyProjKit doesn't manage — extra keys in managed tables, whole unmanaged tables — is simply edited directly in `pyproject.toml` and left untouched by the sync.
 
@@ -296,7 +332,10 @@ Files synced by PyProjKit < 0.4 (whole-table ownership with a `[tool.pyprojkit]`
 PyProjKit generates a `pyprojkit-python` skill in the [Agent Skills](https://agentskills.io) format, usable by any agent which supports it (Claude Code, Codex, Cursor, etc). Its content is derived from your configuration: the Python versions to target, conventions such as placing internal (`_`-prefixed) symbols after public ones of the same kind, and, when `doit` is enabled, a checklist of the workflow tasks you've enabled to run before finishing a task — `doit init` with mkinit, `doit format` with formatting, `doit analysis` with analysis, `doit test` with testing Commands are prefixed with `<workflow_tool> run` when a workflow tool is configured.
 
 ```python
-tools=replace(ToolsConfig(), skill=SkillConfig())
+config = ProjectConfig(
+    ...,
+    tools=replace(ToolsConfig(), skill=SkillConfig()),
+)
 ```
 
 The skill is written to `.claude/skills/pyprojkit-python/SKILL.md` by default; set `SkillConfig.skills_dir` to write it elsewhere, e.g. `skills_dir=".agents/skills"` for agents reading the cross-agent location.
@@ -320,6 +359,7 @@ To insert badges chosen based on the rest of the configuration, add these marker
 | --- | --- |
 | Python versions, PyPI version | `tools.publish` or `tools.release` is set |
 | Coverage | `tools.test` is set; the image is generated by `doit badges` |
+| Ruff | `tools.formatting` includes `RuffLintConfig` or `RuffFormatConfig` |
 | Code style: black | `tools.formatting` includes `BlackConfig` |
 | Preflight, release, docs workflows | The respective [GitHub workflow](#github-integration) is configured |
 
@@ -415,7 +455,7 @@ or all at once: `globals().update(factory.create_all_tasks())`, which creates ev
 | Task | Description |
 | --- | --- |
 | `sync` | Update `pyproject.toml` from `pyprojconf.py` |
-| `format` | Run the configured formatter chain over the project |
+| `format` | Run the configured formatter chain over the project, then update [files included](#included-files) in `README.md` |
 | `test` | Run pytest with coverage (HTML + XML) and JUnit output |
 | `examples` | Update [examples](#example-testcases) in `README.md` and documentation from testcases |
 | `badges` | Generate coverage badge via genbadge, rounded down to a whole percent |
@@ -493,7 +533,7 @@ def test_read_file(pytestconfig):
     print(len(Path("logo.svg").read_text()))
 ```
 
-If formatting uses autoflake, it may remove variables which are never used, such as one assigned on the last line of an example. To keep one, use it in hidden code.
+With the recommended formatters, the `format` task fails if there are variables which are never used, such as one assigned on the last line of an example. To keep one, use it in hidden code.
 
 ### Showing examples
 
@@ -526,6 +566,8 @@ A testcase can be shown in several places, e.g. to have other text between its c
 The `examples` task runs the testcases which are referenced by markers, then updates `README.md`, the files it includes, and all `.md` files in the Sphinx source directory. Examples in `README.md` require `process_readme=True`. When a page with examples is [included](#included-files) in the README, it's updated there too.
 
 Nothing is written if a testcase fails or is skipped, or if a marker is invalid, e.g. if it refers to a testcase, part or file which doesn't exist.
+
+If formatting uses ruff, the code of examples is formatted as it is by the `format` task. Output is shown exactly as is: if it's Python code, `<!-- fmt: off -->` and `<!-- fmt: on -->` are added around it.
 
 Images are written to `doc/_static/examples` if Sphinx is enabled, else `assets/examples`; set `ExamplesConfig.assets_dir` to use another directory. Commit them along with the pages. Files there which aren't used by any example are listed in a warning, but not removed.
 

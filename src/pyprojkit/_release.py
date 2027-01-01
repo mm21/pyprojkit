@@ -16,10 +16,11 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterator, Literal, cast, get_args
+from typing import Any, Literal, cast, get_args
 
 import tomlkit
 

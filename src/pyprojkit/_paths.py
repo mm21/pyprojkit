@@ -13,6 +13,7 @@ DOIT_DB_PATH = CACHE_PATH / ".doit.db"
 COVERAGE_DATA_PATH = CACHE_PATH / ".coverage"
 PYTEST_CACHE_PATH = CACHE_PATH / "pytest"
 NOX_ENVDIR_PATH = CACHE_PATH / "nox"
+RUFF_CACHE_PATH = CACHE_PATH / "ruff"
 
 # artifact output
 OUT_PATH = Path("__out__")
