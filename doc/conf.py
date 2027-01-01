@@ -39,8 +39,8 @@ myst_enable_extensions = [
     "attrs_inline",
 ]
 
-# pages include sections of the README, whose headings start at a lower level
-suppress_warnings = ["myst.header"]
+# included in other pages
+exclude_patterns = ["_motivation.md"]
 
 autodoc2_packages = [
     "../src/pyprojkit",

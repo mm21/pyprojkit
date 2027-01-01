@@ -4,9 +4,7 @@ Development workflow toolkit for Python projects.
 
 Issue reports and suggestions are welcome at: <https://github.com/mm21/pyprojkit/issues>
 
-```{include} ../README.md
-:start-after: "## Motivation"
-:end-before: "## Getting started"
+```{include} _motivation.md
 ```
 
 ```{toctree}

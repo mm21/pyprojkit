@@ -116,6 +116,13 @@ def _render_project(config: ProjectConfig) -> str:
             "updated on sync when they fall behind, e.g. the `uv_build` requirement "
             "when a newer uv is installed."
         )
+    if config.process_readme:
+        lines.append(
+            "- Content between `<!-- pyprojkit-*-start -->` and "
+            "`<!-- pyprojkit-*-end -->` markers in `README.md` is overwritten on sync. "
+            "To change an included section, edit the file named in its start marker "
+            f"and run `{sync_cmd}` instead."
+        )
 
     return "\n".join(lines)
 

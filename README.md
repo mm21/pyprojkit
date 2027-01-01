@@ -14,13 +14,13 @@ Development workflow toolkit for Python projects
 - [PyProjKit](#pyprojkit)
   - [Motivation](#motivation)
   - [Getting started](#getting-started)
-  - [Declaring configuration: `pyprojconf.py`](#declaring-configuration-pyprojconfpy)
+  - [Declaring configuration](#declaring-configuration)
     - [Python versions](#python-versions)
     - [Tools](#tools)
   - [Syncing `pyproject.toml`](#syncing-pyprojecttoml)
     - [Managed content](#managed-content)
     - [Agent skill](#agent-skill)
-    - [README badges](#readme-badges)
+    - [README processing](#readme-processing)
     - [Check mode](#check-mode)
   - [doit tasks](#doit-tasks)
   - [Releases](#releases)
@@ -33,6 +33,7 @@ Development workflow toolkit for Python projects
 
 ## Motivation
 
+<!-- pyprojkit-include-start file="doc/_motivation.md" -->
 Every Python project accumulates the same development workflow boilerplate: formatter settings in `pyproject.toml`, supported Python versions repeated across classifiers, `requires-python`, black's `target-version`, and the testing matrix, plus a `dodo.py` and `noxfile.py` that look nearly identical from project to project. Keeping all of it consistent — and keeping it up to date as tools and Python versions evolve — is tedious and error-prone.
 
 PyProjKit centralizes all of this. Each project declares its configuration exactly once in a `pyprojconf.py` at the project root; PyProjKit then:
@@ -42,7 +43,9 @@ PyProjKit centralizes all of this. Each project declares its configuration exact
 3. **Provides `nox` session factories**: a test session across all supported Python versions, pinned to exact patch releases.
 
 Supported Python versions are declared once and drive everything: classifiers, `requires-python`, black's `target-version`, mypy's `python_version`, and the nox interpreter matrix.
+<!-- pyprojkit-include-end -->
 
+<!-- pyprojkit-include-start file="doc/guide/getting-started.md" level=2 -->
 ## Getting started
 
 Install from PyPI:
@@ -101,8 +104,10 @@ nox
 ```
 
 or run everything at once with `doit preflight`.
+<!-- pyprojkit-include-end -->
 
-## Declaring configuration: `pyprojconf.py`
+<!-- pyprojkit-include-start file="doc/guide/configuration.md" level=2 -->
+## Declaring configuration
 
 `pyprojconf.py` must define a module-level `config: ProjectConfig`. `TaskFactory`, `NoxFactory`, and the `pyprojkit` CLI load it automatically from the current directory.
 
@@ -209,7 +214,9 @@ test = replace(
 Any percentage is accepted, but `100` is recommended: with a lower threshold, deleting covered code (e.g. in a refactor) can cause a failure even if all new code is covered.
 
 Anything PyProjKit doesn't manage — extra keys in managed tables, whole unmanaged tables — is simply edited directly in `pyproject.toml` and left untouched by the sync.
+<!-- pyprojkit-include-end -->
 
+<!-- pyprojkit-include-start file="doc/guide/sync.md" level=2 -->
 ## Syncing `pyproject.toml`
 
 Formatters and other tools read their settings from `pyproject.toml`, so PyProjKit writes them there — `pyproject.toml` remains the single source of truth for the tools themselves, while `pyprojconf.py` is the single source of truth for you.
@@ -242,9 +249,18 @@ The skill is written to `.claude/skills/pyprojkit-python/SKILL.md` by default; s
 
 The generated skill file is overwritten on every sync (so it tracks both your configuration and PyProjKit updates) and removed when dropped from the configuration; disable entirely with `skill=None`. The `pyprojkit-` prefix namespaces the skill, so it never collides with your own skills.
 
-### README badges
+### README processing
 
-With `ProjectConfig.readme_badges=True`, badges are inserted in `README.md` between two marker comments, chosen based on the rest of the configuration:
+With `ProjectConfig.process_readme=True`, sync replaces the content between pairs of marker comments in `README.md`. Each feature is only used if its markers are present, and everything outside of the markers is left alone. Markers in code, such as the examples below, are ignored.
+
+#### Badges
+
+To insert badges chosen based on the rest of the configuration, add these markers on consecutive lines, each at the end of a line:
+
+```markdown
+<!-- pyprojkit-badges-start -->
+<!-- pyprojkit-badges-end -->
+```
 
 | Badges | Included if |
 | --- | --- |
@@ -253,9 +269,23 @@ With `ProjectConfig.readme_badges=True`, badges are inserted in `README.md` betw
 | Code style: black | `tools.formatting` includes `BlackConfig` |
 | Preflight, release, docs workflows | The respective [GitHub workflow](#github-integration) is configured |
 
-Add the markers, `<!-- pyprojkit-badges-start -->` and `<!-- pyprojkit-badges-end -->`, on consecutive lines where the badges should go, each at the end of a line.
+You can add other badges outside of the markers. To show them inline with the generated ones, put the start marker on the same line as the preceding badge: a comment at the start of a line begins a new paragraph.
 
-Everything outside of the markers is left alone, so you can add other badges there. To show them inline with the generated ones, put the start marker on the same line as the preceding badge: a comment at the start of a line begins a new paragraph.
+#### Included files
+
+To share content between the README and documentation, write it in a documentation page and include that in the README, with each marker on its own line:
+
+```markdown
+<!-- pyprojkit-include-start file="doc/guide/getting-started.md" level=2 -->
+<!-- pyprojkit-include-end -->
+```
+
+- `file` is the file to include, relative to the project root
+- `level` is the level at which to put the file's top-level (`#`) headings, with others shifted accordingly: with `level=2`, `#` becomes `##` and `##` becomes `###`. The default is 1, which leaves headings as they are
+
+Front matter and MyST labels, e.g. `(getting-started)=`, are left out. To link to another page such that it works in both places, give the page a label matching its heading's anchor on GitHub, and link to that: `[Getting started](#getting-started)`.
+
+Sync fails if the file has content which wouldn't work in the README: MyST directives and roles, relative links, headings which would exceed level 6, or underlined headings.
 
 ### Check mode
 
@@ -266,7 +296,9 @@ pyprojkit sync --check
 ```
 
 Prints a diff and exits nonzero if `pyproject.toml` or any generated file is out of date.
+<!-- pyprojkit-include-end -->
 
+<!-- pyprojkit-include-start file="doc/guide/tasks.md" level=2 -->
 ## doit tasks
 
 `TaskFactory` creates `doit` tasks pre-wired to the configuration. Create them selectively:
@@ -311,7 +343,9 @@ doit preflight --check     # fail if any file would be edited, printing diffs
 In check mode, the editing steps run on a temporary copy of the project, which is then compared with the original, so the check is exactly "would an edit run change anything" — including interactions between tools, like formatters rewriting files generated by mkinit. Badges are generated from the test results and compared too, so committed badges must be up to date. Check mode is the default when the `CI` environment variable is set, as it is by most CI providers. In GitHub Actions, the output of each step is a collapsible group, and the results are listed in the job summary.
 
 The `format` task passes an explicit list of paths to each formatter — the existing package directories plus the paths in `ProjectConfig.test_paths` and `extra_code_paths` (`src/<package>`, `test`, `doc`, `examples`, root `*.py` and `*.toml` files by default), the latter two accepting glob patterns — so formatters never wander into `.venv` or other unrelated trees. `ProjectConfig.get_code_paths()` resolves the same list for other uses.
+<!-- pyprojkit-include-end -->
 
+<!-- pyprojkit-include-start file="doc/guide/release.md" level=2 -->
 ## Releases
 
 `doit release` makes a release from the branch set by `ReleaseConfig.branch` (default `"main"`), which must be clean and in sync with the remote. It requires the `release` extra, which provides [git-cliff](https://git-cliff.org).
@@ -360,7 +394,9 @@ A failure before the push undoes the commit and tag. After it, the release can b
 Without `--github`, nothing depends on GitHub: contributors are credited by the names in commits, and notes are written to `__out__/release/`. With it, they're credited by GitHub username, or by name if they have no matching account, which requires the [GitHub CLI](https://cli.github.com) to be logged in.
 
 To publish from the generated GitHub release workflow, the project must first be configured on PyPI to accept releases from it; see "Initial repo setup" under [GitHub integration](#github-integration).
+<!-- pyprojkit-include-end -->
 
+<!-- pyprojkit-include-start file="doc/guide/github.md" level=2 -->
 ## GitHub integration
 
 Set `ProjectConfig.github` to generate workflows in `.github/workflows` upon sync. Each is opt-in, and they require `workflow_tool="uv"` and `doit`:
@@ -528,7 +564,9 @@ The release workflow has no PyPI token; instead, PyPI must be configured to acce
 - Owner and repository name: those in `GitHubConfig.repo`
 - Workflow name: `pyprojkit-release.yml`
 - Environment name: leave blank
+<!-- pyprojkit-include-end -->
 
+<!-- pyprojkit-include-start file="doc/guide/nox.md" level=2 -->
 ## nox sessions
 
 `NoxFactory.create_test_session()` registers a `test` session which, for each pinned interpreter, syncs the project's dev dependency group via uv into the session environment and runs pytest:
@@ -541,7 +579,9 @@ $ nox -l
 ```
 
 Extra arguments pass through to pytest: `nox -s test-3.12.13 -- -k my_test`.
+<!-- pyprojkit-include-end -->
 
+<!-- pyprojkit-include-start file="doc/guide/sphinx.md" level=2 -->
 ## Sphinx extension
 
 `pyprojkit.sphinx` is a Sphinx extension for API documentation written in MyST and generated by [autodoc2](https://sphinx-autodoc2.readthedocs.io). Install it using the `sphinx` extra, which isn't part of `all`, then add to `conf.py`:
@@ -559,7 +599,9 @@ autodoc2_render_plugin = "pyprojkit.sphinx.MystRenderer"
 - References resolve from any path by which a symbol can be imported, e.g. `my_package.MyClass`, or just `MyClass` if it's exported by the top-level package
 - Types from your own packages are shortened to their name in signatures
 - Module pages are titled by their full name, but listed in the sidebar by their short name; submodules are only listed there, not on the page of their package
+<!-- pyprojkit-include-end -->
 
+<!-- pyprojkit-include-start file="doc/guide/paths.md" level=2 -->
 ## Path conventions
 
 All tasks share the same layout:
@@ -568,7 +610,9 @@ All tasks share the same layout:
 - `__out__/`: generated artifacts (`test/` coverage + JUnit results, `doc/html`, `analysis/`, `uv/` build artifacts)
 - `badges/`: generated badge SVGs
 - `src/<package>`: package sources consumed by the `init` task; the containing directory is configurable via `ProjectConfig.source_path` (default `"src"`, `"."` for a flat layout), and per package via `PackageSpec`, e.g. `packages=("my_package", PackageSpec("my_plugin", source_path="plugins"))`; tests live in `ProjectConfig.test_paths` (default `("test",)`), which is also synced to pytest's `testpaths`
+<!-- pyprojkit-include-end -->
 
+<!-- pyprojkit-include-start file="doc/guide/sharing.md" level=2 -->
 ## Sharing configuration
 
 There is no profile registry: a shared configuration is just a function or global in a module you control, which each project imports.
@@ -599,3 +643,4 @@ config = ProjectConfig(
 ```
 
 New formatters are equally pluggable: subclass `BaseFormatterConfig` (declaring the tool's `[tool.X]` table and command line) and include it in a `FormattingConfig` — the sync engine and format task pick it up automatically.
+<!-- pyprojkit-include-end -->

@@ -43,15 +43,12 @@ DOCS_WORKFLOW_BADGE = (
 
 
 def test_readme(project: Path, config: ProjectConfig):
-    config = replace(config, readme_badges=True, github=GitHubConfig(repo="me/pkg"))
+    config = replace(config, process_readme=True, github=GitHubConfig(repo="me/pkg"))
     readme = project / "README.md"
     pyproject = (project / "pyproject.toml").read_text()
 
-    # nothing written if the README or markers are missing
+    # nothing written if the README is missing
     with pytest.raises(ConfigError, match="README.md"):
-        sync(config, project)
-    readme.write_text("# Title\n")
-    with pytest.raises(ConfigError, match="pyprojkit-badges-start"):
         sync(config, project)
     assert (project / "pyproject.toml").read_text() == pyproject
 
@@ -67,7 +64,7 @@ def test_readme(project: Path, config: ProjectConfig):
 
     # left alone when disabled
     content = readme.read_text()
-    sync(replace(config, readme_badges=False, tools=ToolsConfig()), project)
+    sync(replace(config, process_readme=False, tools=ToolsConfig()), project)
     assert readme.read_text() == content
 
     # emptied if none apply
@@ -134,6 +131,6 @@ def _sync_badges(config: ProjectConfig, project: Path) -> list[str]:
     """
     readme = project / "README.md"
     readme.write_text(f"{START}\n{END}\n")
-    sync(replace(config, readme_badges=True), project)
+    sync(replace(config, process_readme=True), project)
     content = readme.read_text().removeprefix(f"{START}\n")
     return content.removesuffix(f"{END}\n").strip().splitlines()

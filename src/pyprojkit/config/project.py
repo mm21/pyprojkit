@@ -376,11 +376,14 @@ class ProjectConfig:
     GitHub integration: generated workflows.
     """
 
-    readme_badges: bool = False
+    process_readme: bool = False
     """
-    Whether to insert badges in `README.md` between `<!-- pyprojkit-badges-start -->`
-    and `<!-- pyprojkit-badges-end -->`, each at the end of a line. Badges are chosen
-    based on the rest of the configuration:
+    Whether to replace the content between pairs of marker comments in `README.md` upon
+    sync. Each feature is only used if its markers are present; markers in code are
+    ignored.
+
+    `<!-- pyprojkit-badges-start -->` and `<!-- pyprojkit-badges-end -->`, each at the
+    end of a line, insert badges based on the rest of the configuration:
 
     - Supported Python versions and PyPI version, if `ToolsConfig.publish` or
       `ToolsConfig.release` is set
@@ -390,6 +393,14 @@ class ProjectConfig:
 
     To show them inline with other badges, put the start marker on the same line as the
     preceding badge.
+
+    `<!-- pyprojkit-include-start file="doc/page.md" level=2 -->` and
+    `<!-- pyprojkit-include-end -->`, each on its own line, insert a markdown file, such
+    as a page of the documentation:
+
+    - `file` is relative to the project root
+    - `level` is the level at which to put the file's top-level (`#`) headings, with
+      others shifted accordingly; 1 by default
     """
 
     def __post_init__(self):

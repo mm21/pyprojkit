@@ -34,5 +34,5 @@ config = ProjectConfig(
         release_workflow=ReleaseWorkflowConfig(),
         docs_workflow=DocsWorkflowConfig(),
     ),
-    readme_badges=True,
+    process_readme=True,
 )

@@ -15,46 +15,20 @@ from .config.github import GitHubConfig
 from .config.project import ProjectConfig
 from .config.tools import BlackConfig
 
-BADGES_START = "<!-- pyprojkit-badges-start -->"
-BADGES_END = "<!-- pyprojkit-badges-end -->"
 
-
-def render_readme(config: ProjectConfig, text: str, pyproject: str) -> str:
+def render_badges(config: ProjectConfig, pyproject: str) -> list[str]:
     """
-    Replace the content between the badge markers in the given README contents with the
-    badges applicable to the configuration.
+    Render the badges applicable to the configuration.
 
     :param pyproject: Synced contents of `pyproject.toml`
     """
-    # markers must end their lines, as markdown following a comment at the start of a
-    # line isn't rendered
-    pattern = re.compile(
-        rf"{re.escape(BADGES_START)}[ \t]*\n(.*?){re.escape(BADGES_END)}[ \t]*$",
-        re.MULTILINE | re.DOTALL,
-    )
-    if len(pattern.findall(text)) != 1:
-        raise ConfigError(
-            "readme_badges requires README.md to contain the following markers exactly "
-            "once, each at the end of a line, where the badges should be inserted:\n"
-            f"{BADGES_START}\n{BADGES_END}"
-        )
-
-    badges = _render_badges(config, pyproject)
-
-    # a comment at the start of a line would end the paragraph, so the end marker goes
-    # on the same line as the last badge
-    block = f"{BADGES_START}\n" + "\n".join(badges) + (" " if badges else "")
-    return pattern.sub(lambda _: block + BADGES_END, text)
-
-
-def _render_badges(config: ProjectConfig, pyproject: str) -> list[str]:
     tools = config.tools
     badges: list[str] = []
 
     if tools.publish or tools.release:
         name = tomlkit.parse(pyproject).get("project", {}).get("name")
         if not name:
-            raise ConfigError("readme_badges requires project.name in pyproject.toml")
+            raise ConfigError("README badges require project.name in pyproject.toml")
         shields = "https://img.shields.io/pypi"
         url = f"https://pypi.org/project/{name}"
         badges += [

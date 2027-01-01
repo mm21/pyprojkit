@@ -32,7 +32,7 @@ comments are reserved: don't put them on your own fields.)
   dropped from the configuration
 - Generated `pyprojkit-*.yml` GitHub workflows, handled likewise; any others matching
   this pattern are removed
-- Badges between the `pyprojkit-badges` markers in `README.md`, if enabled
+- Content between `pyprojkit-*` markers in `README.md`, if enabled
 
 On every non-check sync, the lock file is refreshed via the configured workflow tool
 (`uv lock` or `poetry lock`), so manual edits to `pyproject.toml` are picked up too.
@@ -60,7 +60,7 @@ import tomlkit
 from tomlkit import TOMLDocument
 from tomlkit.items import AoT, Null, Table
 
-from ._badges import render_readme
+from ._readme import render_readme
 from ._run import run
 from ._workflows import (
     WORKFLOWS_DIR,
@@ -174,7 +174,7 @@ def sync(
 
     old = path.read_text()
     new = render(config, old)
-    # rendered up front, so nothing is written if the markers are missing
+    # rendered up front, so nothing is written if the README is invalid
     readme = _render_readme(config, root_path, new)
 
     if old != new:
@@ -402,25 +402,20 @@ def _iter_workflow_files(
             yield path, None
 
 
-# TODO: find a better way of sharing content between the README and docs. Pages in
-# doc/guide currently include sections of the README by heading, using start-after and
-# end-before, which is hacky and tedious to maintain. Instead, the docs pages should be
-# the source, with sync inserting their content in the README (e.g. between markers, as
-# for badges).
 def _render_readme(
     config: ProjectConfig, root: Path, pyproject: str
 ) -> tuple[Path, str, str] | None:
     """
-    Get `(path, current_content, desired_content)` for the README, if it has managed
-    badges.
+    Get `(path, current_content, desired_content)` for the README, if processing it is
+    enabled.
     """
-    if not config.readme_badges:
+    if not config.process_readme:
         return None
     path = root / "README.md"
     if not path.is_file():
-        raise ConfigError(f"readme_badges requires '{path}'")
+        raise ConfigError(f"process_readme requires '{path}'")
     text = path.read_text()
-    return path, text, render_readme(config, text, pyproject)
+    return path, text, render_readme(config, root, text, pyproject)
 
 
 def _skill_path(root: Path, skills_dir: str) -> Path:
