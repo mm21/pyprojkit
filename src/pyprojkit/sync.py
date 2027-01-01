@@ -67,7 +67,7 @@ from typing import Any
 
 import tomlkit
 from tomlkit import TOMLDocument
-from tomlkit.items import AoT, InlineTable, Null, Table
+from tomlkit.items import AoT, InlineTable, Item, Null, Table
 
 from ._assets import ASSETS_DIR, STATIC_DIR, get_assets
 from ._dodo import render_dodo
@@ -745,7 +745,9 @@ def _set_field(doc: TOMLDocument, path: str, key: str, value: Any):
         assert leaf is not None
 
     leaf[key] = _to_item(value)
-    leaf.value.item(key).comment(_MARKER)
+    item = leaf.value.item(key)
+    assert isinstance(item, Item)
+    item.comment(_MARKER)
 
 
 def _delete_field(doc: TOMLDocument, path: str, key: str):
