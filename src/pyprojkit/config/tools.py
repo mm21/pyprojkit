@@ -245,7 +245,7 @@ class PytestConfig(BaseToolConfig):
     @classmethod
     def create_recommended(cls) -> Self:
         return cls(
-            addopts="--import-mode=importlib -s -v -rA",
+            addopts="--import-mode=importlib -v -rap",
             cache_dir=str(_paths.PYTEST_CACHE_PATH),
         )
 
