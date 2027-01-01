@@ -35,6 +35,7 @@ def test_create_all_tasks(project: Path):
         "task_format",
         "task_publish",
         "task_test",
+        "task_examples",
         "task_badges",
         "task_init",
         "task_release",
@@ -357,6 +358,21 @@ def test_preflight_check(
     assert "would change" not in capsys.readouterr().out
 
 
+def test_compare(capsys: pytest.CaptureFixture[str]):
+    """
+    Binary files are listed rather than diffed.
+    """
+    old = {"a.png": b"\x89a", "b.png": b"\0", "c.txt": b"a\n", "d": b"\0"}
+    new = {"a.png": b"\x89b", "c.txt": b"b\n", "d": b"\0", "e.png": b"\xff"}
+    assert tasks._compare(old, new) == ["a.png", "b.png", "c.txt", "e.png"]
+    assert capsys.readouterr().out == (
+        "Binary file a.png would be changed\n"
+        "Binary file b.png would be removed\n"
+        "--- c.txt (on disk)\n+++ c.txt (edited)\n@@ -1 +1 @@\n-a\n+b\n"
+        "Binary file e.png would be created\n"
+    )
+
+
 def test_preflight_github_actions(
     project: Path,
     config: ProjectConfig,
@@ -380,7 +396,7 @@ def test_preflight_github_actions(
     assert summary.read_text(encoding="utf-8") == (
         "### Preflight\n\n| Step | Result |\n| --- | --- |\n"
         "| sync | ✅ passed |\n| init | ✅ passed |\n| format | ✅ passed |\n"
-        "| analysis | ❌ failed |\n| doc | ✅ passed |\n"
+        "| analysis | ❌ failed |\n| examples | skipped |\n| doc | ✅ passed |\n"
         "| test | skipped |\n| badges | skipped |\n| nox | skipped |\n"
         "\n```text\nanalysis: mypy failed\n```\n"
     )

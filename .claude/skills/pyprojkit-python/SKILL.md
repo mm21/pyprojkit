@@ -15,6 +15,7 @@ description: Workflow and conventions for Python development in this project. Us
 - Tool configuration is declared in `pyprojconf.py` and synced into `pyproject.toml` by pyprojkit. Fields marked `# pyprojkit-managed` are overwritten on sync: to change them, edit `pyprojconf.py` and run `uv run doit sync` instead.
 - Fields marked `# pyprojkit-tracked` may be edited by hand, but are updated on sync when they fall behind, e.g. the `uv_build` requirement when a newer uv is installed.
 - Content between `<!-- pyprojkit-*-start -->` and `<!-- pyprojkit-*-end -->` markers in `README.md` is overwritten on sync. To change an included section, edit the file named in its start marker and run `uv run doit sync` instead.
+- Content between `<!-- pyprojkit-example-start ... -->` and `<!-- pyprojkit-example-end -->` markers in `README.md` and documentation pages is generated from the testcase named in the start marker. Never edit it by hand: edit the testcase and run `uv run doit examples` instead, which also updates images.
 
 ## Conventions
 

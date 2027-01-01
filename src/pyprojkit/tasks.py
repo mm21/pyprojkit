@@ -38,6 +38,8 @@ from doit.task import Task
 from doit.tools import create_folder
 
 from . import _paths
+from ._examples import get_assets_dir, sync_examples
+from ._readme import find_included_files
 from ._release import ReleaseError, ReleaseOptions, Releaser
 from ._run import cleanup_dir, run
 from ._workflows import WORKFLOWS_DIR, WORKFLOWS_PATTERN
@@ -150,7 +152,8 @@ def _write_job_summary(results: dict[str, str], failures: list[str]):
 def _populate_sandbox(config: ProjectConfig, root: Path, sandbox: Path):
     """
     Copy the files which preflight steps may edit into the sandbox: root files, code
-    paths, the package, badges, and generated skills and workflows.
+    paths, the package, documentation, images of examples, badges, and generated skills
+    and workflows.
     """
     for path in root.iterdir():
         if path.is_file():
@@ -172,6 +175,12 @@ def _populate_sandbox(config: ProjectConfig, root: Path, sandbox: Path):
         _paths.BADGES_PATH,
         *(Path(d) / SKILL_NAME for d in skills_dirs),
     ]
+    if config.tools.doc and (sphinx := config.tools.doc.sphinx):
+        dirs.append(Path(sphinx.source_dir))
+    if config.tools.examples:
+        # upon error, the examples step fails with the same one
+        with contextlib.suppress(ConfigError):
+            dirs.append(Path(get_assets_dir(config)))
 
     # sorted so parents come first and nested dirs are skipped
     copied: list[Path] = []
@@ -182,6 +191,16 @@ def _populate_sandbox(config: ProjectConfig, root: Path, sandbox: Path):
             root / rel, sandbox / rel, ignore=shutil.ignore_patterns("__pycache__")
         )
         copied.append(rel)
+
+    readme = root / "README.md"
+    if config.process_readme and readme.is_file():
+        # upon error, the sync step fails with the same one
+        with contextlib.suppress(ConfigError):
+            for path in find_included_files(root, readme.read_text()):
+                dest = sandbox / path.relative_to(root.resolve())
+                if not dest.exists():
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, dest)
 
 
 def _snapshot(root: Path) -> dict[str, bytes]:
@@ -201,10 +220,19 @@ def _snapshot(root: Path) -> dict[str, bytes]:
 
 def _compare(old: dict[str, bytes], new: dict[str, bytes]) -> list[str]:
     """
-    Print a diff of each changed file, returning their paths.
+    Print a diff of each changed file, or just its name if binary, returning their
+    paths.
     """
     changed = sorted(p for p in old.keys() | new.keys() if old.get(p) != new.get(p))
     for path in changed:
+        if any(_is_binary(files.get(path, b"")) for files in (old, new)):
+            action = (
+                "created"
+                if path not in old
+                else "removed" if path not in new else "changed"
+            )
+            print(f"Binary file {path} would be {action}", flush=True)
+            continue
         diff = difflib.unified_diff(
             old.get(path, b"").decode(errors="replace").splitlines(keepends=True),
             new.get(path, b"").decode(errors="replace").splitlines(keepends=True),
@@ -214,6 +242,14 @@ def _compare(old: dict[str, bytes], new: dict[str, bytes]) -> list[str]:
         # terminate lines lacking a newline (at end of file) so they don't run together
         print("".join(line.rstrip("\n") + "\n" for line in diff), end="", flush=True)
     return changed
+
+
+def _is_binary(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    return b"\0" in data
 
 
 def _split_code_paths(paths: list[Path]) -> tuple[list[str], list[str]]:
@@ -301,6 +337,7 @@ class TaskFactory:
 
     _config: ProjectConfig
     _root: Path
+    _test_root: Path
 
     def __init__(
         self,
@@ -308,6 +345,7 @@ class TaskFactory:
         root: Path | str | None = None,
     ):
         self._root = Path(root) if root else Path.cwd()
+        self._test_root = self._root
         self._config = config or load_config(self._root)
         _paths.CACHE_PATH.mkdir(parents=True, exist_ok=True)
 
@@ -396,6 +434,26 @@ class TaskFactory:
             )
 
         return task_test
+
+    def create_examples_task(self) -> TaskCreator:
+        """
+        Create `examples` task which runs the testcases referenced by example markers in
+        `README.md` and documentation pages, and inserts their code and output.
+        """
+        self._require(self._config.tools.examples, "tools.examples")
+        self._require(self._config.tools.test, "tools.test")
+        args = (self._config, self._root, self._test_root)
+
+        def task_examples() -> Task:
+            return Task(
+                "examples",
+                actions=[(sync_examples, args)],
+                targets=[],
+                file_dep=[],
+                doc="Update examples in README.md and documentation from testcases",
+            )
+
+        return task_examples
 
     def create_badges_task(self) -> TaskCreator:
         """
@@ -658,6 +716,8 @@ class TaskFactory:
         if tools.test:
             creators["task_test"] = self.create_test_task()
             creators["task_badges"] = self.create_badges_task()
+            if tools.examples:
+                creators["task_examples"] = self.create_examples_task()
 
         if tools.doc and tools.doc.mkinit:
             creators["task_init"] = self.create_init_task()
@@ -678,15 +738,16 @@ class TaskFactory:
     def create_preflight_task(self) -> TaskCreator:
         """
         Create `preflight` task which runs every enabled step: sync, init, format,
-        analysis, doc, test, badges, and nox.
+        analysis, examples, doc, test, badges, and nox.
 
         All steps run even if earlier ones fail; the task then fails once, listing the
-        failed steps. Pass `--no-test` to skip the test steps (test, badges, nox).
+        failed steps. Pass `--no-test` to skip the test steps (examples, test, badges,
+        nox).
 
-        By default, steps which edit files (sync, init, format, badges) do so in place.
-        Pass `--check` (the default when the `CI` environment variable is set) to
-        instead run them on a temporary copy of the project and fail if any file would
-        change.
+        By default, steps which edit files (sync, init, format, examples, badges) do so
+        in place. Pass `--check` (the default when the `CI` environment variable is set)
+        to instead run them on a temporary copy of the project and fail if any file
+        would change.
         """
         config, tools = self._config, self._config.tools
 
@@ -713,6 +774,17 @@ class TaskFactory:
         if tools.analysis:
             steps.append(
                 _Step("analysis", lambda f: _task_actions(f.create_analysis_task()))
+            )
+
+        # before docs are built from the updated pages
+        if tools.examples and tools.test:
+            steps.append(
+                _Step(
+                    "examples",
+                    lambda f: _task_actions(f.create_examples_task()),
+                    edits=True,
+                    test=True,
+                )
             )
 
         if tools.doc and tools.doc.sphinx:
@@ -756,7 +828,7 @@ class TaskFactory:
                     "long": "no-test",
                     "type": bool,
                     "default": False,
-                    "help": "Skip test steps (test, badges, nox)",
+                    "help": "Skip test steps (examples, test, badges, nox)",
                 },
             ]
         )
@@ -795,6 +867,8 @@ class TaskFactory:
         if sandbox is not None:
             _populate_sandbox(self._config, self._root, sandbox)
             sandbox_factory = TaskFactory(config=self._config, root=sandbox)
+            # tests may use files which aren't in the sandbox
+            sandbox_factory._test_root = self._root
             original = _snapshot(sandbox)
 
         for step in steps:

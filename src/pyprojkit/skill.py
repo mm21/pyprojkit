@@ -124,6 +124,16 @@ def _render_project(config: ProjectConfig) -> str:
             f"and run `{sync_cmd}` instead."
         )
 
+    tools = config.tools
+    if tools.examples and tools.test and tools.doit:
+        lines.append(
+            "- Content between `<!-- pyprojkit-example-start ... -->` and "
+            "`<!-- pyprojkit-example-end -->` markers in `README.md` and documentation "
+            "pages is generated from the testcase named in the start marker. Never edit "
+            "it by hand: edit the testcase and run "
+            f"`{_cmd(config, 'doit examples')}` instead, which also updates images."
+        )
+
     return "\n".join(lines)
 
 
