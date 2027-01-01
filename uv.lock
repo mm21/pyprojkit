@@ -1072,6 +1072,7 @@ all = [
     { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13'" },
     { name = "sphinx", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
     { name = "sphinx-autodoc2" },
+    { name = "sphinx-better-fieldlist", marker = "python_full_version >= '3.13'" },
 ]
 analysis = [
     { name = "mypy", extra = ["reports"] },
@@ -1107,6 +1108,7 @@ sphinx = [
     { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13'" },
     { name = "sphinx", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
     { name = "sphinx-autodoc2" },
+    { name = "sphinx-better-fieldlist", marker = "python_full_version >= '3.13'" },
 ]
 test = [
     { name = "genbadge", extra = ["coverage"] },
@@ -1118,7 +1120,6 @@ test = [
 dev = [
     { name = "furo" },
     { name = "pyprojkit", extra = ["all"] },
-    { name = "sphinx-better-fieldlist", marker = "python_full_version >= '3.13'" },
     { name = "sphinx-copybutton" },
     { name = "types-docutils" },
     { name = "types-pyyaml" },
@@ -1145,6 +1146,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.2,<7" },
     { name = "sphinx", marker = "extra == 'sphinx'", specifier = ">=8.0" },
     { name = "sphinx-autodoc2", marker = "extra == 'sphinx'", specifier = ">=0.5.0,<0.6.0" },
+    { name = "sphinx-better-fieldlist", marker = "python_full_version >= '3.13' and extra == 'sphinx'", specifier = ">=0.2.0,<0.3.0" },
     { name = "toml-sort", specifier = ">=0.24.2,<0.25" },
     { name = "tomlkit", specifier = ">=0.13.3,<0.14" },
     { name = "yamlcore", specifier = ">=0.1.1,<0.2" },
@@ -1155,7 +1157,6 @@ provides-extras = ["all", "analysis", "essentials", "format", "init", "release",
 dev = [
     { name = "furo", specifier = ">=2024.1.29" },
     { name = "pyprojkit", extras = ["all"] },
-    { name = "sphinx-better-fieldlist", marker = "python_full_version >= '3.13'", specifier = ">=0.2.0,<0.3.0" },
     { name = "sphinx-copybutton", specifier = ">=0.5.2,<0.6.0" },
     { name = "types-docutils", specifier = ">=0.23.0.20260923" },
     { name = "types-pyyaml", specifier = ">=6.0.12" },

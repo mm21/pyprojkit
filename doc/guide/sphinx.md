@@ -16,3 +16,15 @@ autodoc2_render_plugin = "pyprojkit.sphinx.MystRenderer"
 - References resolve from any path by which a symbol can be imported, e.g. `my_package.MyClass`, or just `MyClass` if it's exported by the top-level package
 - Types from your own packages are shortened to their name in signatures
 - Module pages are titled by their full name, but listed in the sidebar by their short name; submodules are only listed there, not on the page of their package
+
+## Field lists
+
+The `sphinx` extra also installs [sphinx-better-fieldlist](https://mm21.github.io/sphinx-better-fieldlist/), which renders field lists such as "Parameters" and "Raises" as definition lists. It requires Python 3.13 or later, so it's not installed on older versions.
+
+It isn't enabled by default, as Sphinx only loads extensions listed in `conf.py`. To use it, add it there along with MyST's `fieldlist` extension, which is needed to parse field lists in docstrings:
+
+```python
+extensions = ["myst_parser", "pyprojkit.sphinx", "sphinx_better_fieldlist"]
+
+myst_enable_extensions = ["fieldlist"]
+```
