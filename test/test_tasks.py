@@ -32,29 +32,9 @@ from pyprojkit import (
 from pyprojkit._run import run
 
 
-def test_create_all_tasks(project: Path):
-    factory = TaskFactory()
-    tasks = factory.create_all_tasks()
-    assert set(tasks) == {
-        "task_sync",
-        "task_format",
-        "task_publish",
-        "task_test",
-        "task_examples",
-        "task_badges",
-        "task_init",
-        "task_release",
-        "task_preflight",
-    }
-
-
-def test_minimal_tasks(project: Path, config: ProjectConfig):
+def test_disabled_task(project: Path, config: ProjectConfig):
     minimal = replace(config, tools=ToolsConfig())
-    assert set(TaskFactory(config=minimal).create_all_tasks()) == {
-        "task_sync",
-        "task_preflight",
-    }
-    with pytest.raises(ConfigError, match="tools.formatting"):
+    with pytest.raises(ConfigError, match="tools.formatting.*pyprojkit sync"):
         TaskFactory(config=minimal).create_format_task()
 
 
@@ -605,44 +585,9 @@ def test_preflight_params(
     else:
         monkeypatch.setenv("CI", env)
 
-    namespace = TaskFactory().create_all_tasks()
+    namespace = {"task_preflight": TaskFactory().create_preflight_task()}
     loaded = {task.name: task for task in load_tasks(namespace, args=args)}
     assert _py_action(loaded["preflight"].actions[0]).args == params
-
-
-def test_doit_list_smoke(project: Path):
-    """
-    End-to-end: doit discovers factory-created tasks in a real dodo.py.
-    """
-    (project / "dodo.py").write_text(
-        "from pyprojkit import TaskFactory\n"
-        "globals().update(TaskFactory().create_all_tasks())\n"
-    )
-
-    env = os.environ.copy()
-    src = Path(__file__).parent.parent / "src"
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(src), *sys.path]  # make pyprojkit + deps importable
-    )
-
-    result = subprocess.run(
-        [sys.executable, "-m", "doit", "list"],
-        cwd=project,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    listed = {line.split()[0] for line in result.stdout.splitlines() if line.strip()}
-    assert {
-        "sync",
-        "format",
-        "test",
-        "badges",
-        "publish",
-        "init",
-        "preflight",
-    } <= listed
 
 
 def _enable_all(config: ProjectConfig) -> ProjectConfig:

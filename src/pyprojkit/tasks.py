@@ -6,16 +6,19 @@ Usage in a project's `dodo.py`:
 ```python
 from pyprojkit import TaskFactory
 
+__all__ = [
+    # pyprojkit-all-start
+    # pyprojkit-all-end
+]
+
 factory = TaskFactory()  # auto-loads ./pyprojconf.py
 
-task_sync = factory.create_sync_task()
-task_format = factory.create_format_task()
-task_test = factory.create_test_task()
-task_badges = factory.create_badges_task()
-task_publish = factory.create_publish_task()
+# pyprojkit-tasks-start
+# pyprojkit-tasks-end
 ```
 
-or equivalently: `globals().update(factory.create_all_tasks())`.
+Sync inserts the tasks enabled by the configuration between the markers, e.g.
+`task_sync = factory.create_sync_task()`.
 """
 
 from __future__ import annotations
@@ -738,45 +741,6 @@ class TaskFactory:
 
         return task_analysis
 
-    def create_all_tasks(self) -> dict[str, TaskCreator]:
-        """
-        Create all tasks enabled by the configuration, keyed by `task_<name>` suitable
-        for `globals().update(...)` in `dodo.py`.
-        """
-        tools = self._config.tools
-
-        creators: dict[str, TaskCreator] = {
-            "task_sync": self.create_sync_task(),
-        }
-
-        if tools.formatting:
-            creators["task_format"] = self.create_format_task()
-
-        if tools.publish:
-            creators["task_publish"] = self.create_publish_task()
-
-        if tools.test:
-            creators["task_test"] = self.create_test_task()
-            creators["task_badges"] = self.create_badges_task()
-            if tools.examples:
-                creators["task_examples"] = self.create_examples_task()
-
-        if tools.mkinit:
-            creators["task_init"] = self.create_init_task()
-
-        if tools.sphinx:
-            creators["task_doc"] = self.create_doc_task()
-
-        if tools.analysis:
-            creators["task_analysis"] = self.create_analysis_task()
-
-        if tools.release:
-            creators["task_release"] = self.create_release_task()
-
-        creators["task_preflight"] = self.create_preflight_task()
-
-        return creators
-
     def create_preflight_task(self) -> TaskCreator:
         """
         Create `preflight` task which runs every enabled step: sync, init, format,
@@ -1079,7 +1043,10 @@ class TaskFactory:
 
     def _require[T](self, value: T | None, name: str) -> T:
         if value is None:
-            raise ConfigError(f"Configuration does not set `{name}`")
+            raise ConfigError(
+                f"Configuration does not set `{name}`. If it was removed, run "
+                "`pyprojkit sync` to update the tasks in dodo.py"
+            )
         return value
 
 

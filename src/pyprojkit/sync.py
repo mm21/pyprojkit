@@ -36,7 +36,8 @@ comments are reserved: don't put them on your own fields.)
   this pattern are removed
 - Assets of the built-in sphinx extension in `_static/pyprojkit` in the sphinx source
   directory, handled likewise
-- Content between `pyprojkit-*` markers in sphinx's `conf.py`, if there are any
+- Content between `pyprojkit-*` markers in `dodo.py` and sphinx's `conf.py`, if there
+  are any
 - Content between `pyprojkit-*` markers in `README.md`, if enabled
 - The project's description between `pyprojkit-description-*` markers in documentation
   pages
@@ -69,6 +70,7 @@ from tomlkit import TOMLDocument
 from tomlkit.items import AoT, InlineTable, Null, Table
 
 from ._assets import ASSETS_DIR, STATIC_DIR, get_assets
+from ._dodo import render_dodo
 from ._readme import render_pages, render_readme
 from ._run import run
 from ._sphinx_conf import render_conf
@@ -192,9 +194,12 @@ def sync(
 
     old = path.read_text()
     new = render(config, old)
-    # rendered up front, so nothing is written if the README, a page or conf.py is
-    # invalid
-    pages = _render_markdown(config, root_path, new) | render_conf(config, root_path)
+    # rendered up front, so nothing is written if any of them is invalid
+    marked_files = (
+        _render_markdown(config, root_path, new)
+        | render_conf(config, root_path)
+        | render_dodo(config, root_path)
+    )
 
     if old != new:
         if check:
@@ -221,14 +226,14 @@ def sync(
             else:
                 version_path.write_text(version)
 
-    for page_path, (old_page, new_page) in pages.items():
-        if old_page != new_page:
+    for marked_path, (old_text, new_text) in marked_files.items():
+        if old_text != new_text:
             if check:
-                rel = page_path.relative_to(root_path.resolve())
-                _print_diff(rel.as_posix(), old_page, new_page)
+                rel = marked_path.relative_to(root_path.resolve())
+                _print_diff(rel.as_posix(), old_text, new_text)
                 in_sync = False
             else:
-                page_path.write_text(new_page)
+                marked_path.write_text(new_text)
 
     generated_files = [
         *_iter_skill_files(config, root_path),

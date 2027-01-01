@@ -592,7 +592,7 @@ def test_coauthors_github(repo: Repo, monkeypatch: pytest.MonkeyPatch):
 def test_release_task(repo: Repo, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("CI", raising=False)
     args = ["release", "--bump", "minor", "--github", "--dry-run", "--yes"]
-    namespace = TaskFactory(config=repo.config).create_all_tasks()
+    namespace = {"task_release": TaskFactory(config=repo.config).create_release_task()}
     task = {t.name: t for t in load_tasks(namespace, args=args)}["release"]
     action = task.actions[0]
     assert isinstance(action, PythonAction)
