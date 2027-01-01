@@ -7,7 +7,7 @@ Install from PyPI:
 pip install pyprojkit
 ```
 
-Or add it to your project's dev dependencies (formatter, test, and analysis tools are available as extras):
+Or add it to your project's dev dependencies (tools are available as extras):
 
 ```toml
 [dependency-groups]
@@ -15,6 +15,8 @@ dev = [
   "pyprojkit[all]"
 ]
 ```
+
+Use `pyprojkit[essentials]` instead to leave out the dependencies for building documentation with Sphinx.
 
 Then drop three small files into your project root.
 
