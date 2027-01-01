@@ -25,7 +25,7 @@ def create_mycompany_tools() -> ToolsConfig:
                 RuffFormatConfig(),
             )
         ),
-        test=TestConfig(pytest=PytestConfig(addopts="-v")),
+        test=TestConfig(pytest=PytestConfig(addopts=("-v",))),
         analysis=AnalysisConfig(pyright=PyrightConfig()),
     )
 ```

@@ -58,7 +58,7 @@ class BaseToolConfig(BaseConfig):
 
     table_path: ClassVar[str]
     """
-    Dotted path of the tool's table, e.g. `"tool.pytest.ini_options"`.
+    Dotted path of the tool's table, e.g. `"tool.coverage.run"`.
     """
 
     def to_toml(self, project: ProjectConfig) -> dict[str, Any]:

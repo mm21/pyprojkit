@@ -81,7 +81,7 @@ from ._workflows import (
 )
 from .config.base import BaseToolConfig, ConfigError
 from .config.project import ProjectConfig, SkillConfig, SphinxConfig
-from .config.tools import TomlSortConfig
+from .config.tools import PytestConfig, TomlSortConfig
 from .skill import SKILL_NAME, render_skill
 
 __all__ = [
@@ -99,6 +99,8 @@ _DOCUMENTATION_LABELS = {"documentation", "docs"}
 _MARKER = "pyprojkit-managed"
 _TRACKED_MARKER = "pyprojkit-tracked"
 _LEGACY_MARKER = "managed by pyprojkit"
+
+_PYTEST_INI_TABLE = "tool.pytest.ini_options"
 
 _UV_BUILD = "uv_build"
 _UV_BUILD_REQ_RE = re.compile(r"^\s*uv[_-]build\s*(?P<spec>[^;]*)", re.IGNORECASE)
@@ -164,6 +166,9 @@ def render(config: ProjectConfig, text: str) -> str:
             _delete_field(doc, path, key)
 
     _delete_table(doc, "tool.pyprojkit")
+
+    if PytestConfig.table_path in fields:
+        _migrate_pytest_ini(doc, set(fields[PytestConfig.table_path]))
 
     for path, content in fields.items():
         for key, value in content.items():
@@ -535,6 +540,24 @@ def _update_classifiers(project: Table, config: ProjectConfig):
         array.add_line(comment=comment, indent="  ")
     array.add_line(indent="")
     project["classifiers"] = array
+
+
+def _migrate_pytest_ini(doc: TOMLDocument, managed: set[str]):
+    """
+    Remove pytest's `ini_options` table, which can't be used along with the native
+    `[tool.pytest]` table. Settings which are managed in the latter are dropped; any
+    others must be moved by hand, since their values may need different types.
+    """
+    table = _find_table(doc, _PYTEST_INI_TABLE)
+    if table is None:
+        return
+    if remaining := [key for key in table if key not in managed]:
+        raise ConfigError(
+            f"pytest settings in [{_PYTEST_INI_TABLE}] can't be used along with "
+            f"[{PytestConfig.table_path}]; move them there using native TOML types: "
+            f"{', '.join(remaining)}"
+        )
+    _delete_table(doc, _PYTEST_INI_TABLE)
 
 
 def _add_metadata_fields(

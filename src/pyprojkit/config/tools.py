@@ -234,18 +234,19 @@ class PytestConfig(BaseToolConfig):
     """
     Configuration for pytest, which runs tests.
 
+    Written to pytest's native `[tool.pytest]` table, which requires pytest 9 or later.
     `testpaths` is set from `ProjectConfig.test_paths`.
     """
 
-    table_path: ClassVar[str] = "tool.pytest.ini_options"
+    table_path: ClassVar[str] = "tool.pytest"
 
-    addopts: str | None = None
+    addopts: tuple[str, ...] | None = None
     cache_dir: str | None = None
 
     @classmethod
     def create_recommended(cls) -> Self:
         return cls(
-            addopts="--import-mode=importlib -v -rap",
+            addopts=("--import-mode=importlib", "-v", "-rap"),
             cache_dir=str(_paths.PYTEST_CACHE_PATH),
         )
 

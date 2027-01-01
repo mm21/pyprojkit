@@ -63,7 +63,7 @@ sphinx = [
 ]
 test = [
   "genbadge[coverage]>=1.1.3,<2",
-  "pytest>=8.4.2,<10",
+  "pytest>=9,<10",
   "pytest-cov>=7.1.0,<8"
 ]
 
@@ -119,8 +119,12 @@ envdir = "__cache__/nox"  # pyprojkit-managed
 [tool.pyright]
 pythonVersion = "3.12"  # pyprojkit-managed
 
-[tool.pytest.ini_options]
-addopts = "--import-mode=importlib -v -rap"  # pyprojkit-managed
+[tool.pytest]
+addopts = [
+  "--import-mode=importlib",
+  "-v",
+  "-rap"
+]  # pyprojkit-managed
 cache_dir = "__cache__/pytest"  # pyprojkit-managed
 testpaths = ["test"]  # pyprojkit-managed
 

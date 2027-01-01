@@ -21,6 +21,8 @@ Everything else — dependencies, `[tool.uv.sources]`, build system (unless `uv_
 
 Files synced by PyProjKit < 0.4 (whole-table ownership with a `[tool.pyprojkit]` bookkeeping table) are migrated automatically in a single sync.
 
+Pytest settings are written to the native `[tool.pytest]` table, which requires pytest 9 or later. Managed settings in `[tool.pytest.ini_options]`, used by earlier versions of PyProjKit, are moved there automatically. Pytest doesn't allow using both tables, so sync fails if there are other settings in `[tool.pytest.ini_options]`: move them to `[tool.pytest]` by hand, using native TOML types, e.g. `xfail_strict = true` rather than `"true"`.
+
 Sync also fills in the content between marker comments in other files, if present: [tasks](#doit-tasks) in `dodo.py`, [settings](#sphinx-extension) in Sphinx's `conf.py`, and [parts of the README](#readme-processing).
 
 (agent-skill)=

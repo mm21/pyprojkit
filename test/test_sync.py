@@ -13,6 +13,7 @@ from tomlkit.items import Array, Table
 from pyprojkit import (
     DEFAULT_PATCH_VERSIONS,
     AnalysisConfig,
+    ConfigError,
     FormattingConfig,
     ProjectConfig,
     PythonVersions,
@@ -58,7 +59,11 @@ def test_render_managed_content(project: Path, config: ProjectConfig):
         "C4",
         "SIM",
     ]
-    assert _get_table(doc, "tool.pytest.ini_options")["testpaths"] == ["test"]
+    assert _get_table(doc, "tool.pytest").unwrap() == {
+        "addopts": ["--import-mode=importlib", "-v", "-rap"],
+        "cache_dir": "__cache__/pytest",
+        "testpaths": ["test"],
+    }
     assert _get_table(doc, "tool.coverage.run")["data_file"] == "__cache__/.coverage"
     assert _get_table(doc, "tool.doit")["dep_file"] == "__cache__/.doit.db"
     assert _get_table(doc, "tool.nox")["default_venv_backend"] == "uv"
@@ -289,21 +294,44 @@ def test_purge_keeps_user_fields(project: Path, config: ProjectConfig):
     # user field inside a managed table survives purge of the managed fields
     path.write_text(
         path.read_text().replace(
-            "[tool.pytest.ini_options]",
-            '[tool.pytest.ini_options]\nmarkers = ["slow"]',
+            "[tool.pytest]",
+            '[tool.pytest]\nmarkers = ["slow"]',
         )
     )
     no_test = replace(config, tools=replace(config.tools, test=None))
     sync(no_test, project)
 
     doc = tomlkit.parse(path.read_text())
-    pytest_table = _get_table(doc, "tool.pytest.ini_options")
+    pytest_table = _get_table(doc, "tool.pytest")
     markers = pytest_table["markers"]
     assert isinstance(markers, Array)
     assert list(markers) == ["slow"]
     assert "addopts" not in pytest_table
     # empty foreign table is never pruned
     assert "coverage" not in _get_table(doc, "tool")
+
+
+@pytest.mark.parametrize("marker", ["  # pyprojkit-managed", ""])
+def test_migrate_pytest_ini(project: Path, config: ProjectConfig, marker: str):
+    text = (project / "pyproject.toml").read_text()
+    ini = f'\n[tool.pytest.ini_options]\naddopts = "-v"{marker}\n'
+    new = render(config, text + ini)
+    assert new == render(config, text)
+    assert "ini_options" not in new
+
+
+def test_migrate_pytest_ini_unmanaged(project: Path, config: ProjectConfig):
+    """
+    Settings which aren't managed are neither dropped nor left in a conflicting table.
+    """
+    text = (project / "pyproject.toml").read_text()
+    text += '\n[tool.pytest.ini_options]\naddopts = "-v"\nxfail_strict = "true"\n'
+    with pytest.raises(ConfigError, match="native TOML types: xfail_strict$"):
+        render(config, text)
+
+    # left alone if pytest isn't managed
+    no_test = replace(config, tools=replace(config.tools, test=None))
+    assert 'xfail_strict = "true"' in render(no_test, text)
 
 
 def test_skills_sync(project: Path, config: ProjectConfig):

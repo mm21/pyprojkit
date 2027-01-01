@@ -111,7 +111,7 @@ config = ProjectConfig(
     ...,
     tools=replace(
         create_recommended_tools(),
-        test=TestConfig(pytest=PytestConfig(addopts="-x")),
+        test=TestConfig(pytest=PytestConfig(addopts=("-x",))),
     ),
 )
 ```

@@ -1311,7 +1311,7 @@ requires-dist = [
     { name = "pyprojkit", extras = ["analysis", "format", "init", "release", "test"], marker = "extra == 'essentials'" },
     { name = "pyprojkit", extras = ["essentials", "sphinx"], marker = "extra == 'all'" },
     { name = "pyright", marker = "extra == 'analysis'", specifier = ">=1.1.414,<2" },
-    { name = "pytest", marker = "extra == 'test'", specifier = ">=8.4.2,<10" },
+    { name = "pytest", marker = "extra == 'test'", specifier = ">=9,<10" },
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=7.1.0,<8" },
     { name = "pyyaml", specifier = ">=6.0.3,<7" },
     { name = "ruff", marker = "extra == 'format'", specifier = ">=0.17.8,<0.18" },
