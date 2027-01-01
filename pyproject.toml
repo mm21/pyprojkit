@@ -24,7 +24,7 @@ dependencies = [
   "tomlkit>=0.13.3,<0.14",
   "yamlcore>=0.1.1,<0.2"
 ]
-description = "Development workflow toolkit for Python projects: pyproject.toml sync, doit tasks, nox sessions"
+description = "Development workflow toolkit for Python projects"  # pyprojkit-managed
 license = "MIT"
 license-files = ["LICENSE"]
 name = "pyprojkit"

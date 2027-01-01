@@ -284,6 +284,11 @@ class ToolsConfig(BaseConfig):
     commands given to agents are run through it, e.g. `uv run doit test`.
     """
 
+    project_metadata: bool = False
+    """
+    Whether to write `ProjectConfig.description` to `pyproject.toml`, if configured.
+    """
+
     formatting: FormattingConfig | None = None
     test: TestConfig | None = None
     examples: ExamplesConfig | None = None
@@ -307,12 +312,13 @@ class ToolsConfig(BaseConfig):
     def create_recommended(cls) -> Self:
         """
         Enables every tool category, each with its opinionated settings: uv as the
-        workflow tool, formatting, testing, examples, doit, nox, mkinit, static
-        analysis, publishing, releases and the agent skill. Sphinx is left disabled
-        since it needs project-specific settings.
+        workflow tool, project metadata, formatting, testing, examples, doit, nox,
+        mkinit, static analysis, publishing, releases and the agent skill. Sphinx is
+        left disabled since it needs project-specific settings.
         """
         return cls(
             workflow_tool="uv",
+            project_metadata=True,
             formatting=FormattingConfig.create_recommended(),
             test=TestConfig.create_recommended(),
             examples=ExamplesConfig.create_recommended(),
@@ -346,6 +352,16 @@ class ProjectConfig:
     Interpreter versions the package can be installed on (`requires-python`).
     Independent of the pinned versions: leave the upper bound open for future-proof
     dependency resolution.
+    """
+
+    description: str | None = None
+    """
+    Brief description of the project, on a single line. Written to `pyproject.toml` if
+    `ToolsConfig.project_metadata` is set.
+
+    Also inserted between each pair of `<!-- pyprojkit-description-start -->` and
+    `<!-- pyprojkit-description-end -->` markers, each on its own line, in `README.md`
+    (if `process_readme` is set) and documentation pages (if `DocConfig.sphinx` is set).
     """
 
     pinned_python: PythonVersions | Sequence[PythonVersions] | None = None
@@ -427,6 +443,9 @@ class ProjectConfig:
     To show them inline with other badges, put the start marker on the same line as the
     preceding badge.
 
+    `<!-- pyprojkit-description-start -->` and `<!-- pyprojkit-description-end -->`,
+    each on its own line, insert `description`.
+
     `<!-- pyprojkit-include-start file="doc/page.md" level=2 -->` and
     `<!-- pyprojkit-include-end -->`, each on its own line, insert a markdown file, such
     as a page of the documentation:
@@ -450,6 +469,7 @@ class ProjectConfig:
 
     def __post_init__(self):
         self._check_github()
+        self._check_metadata()
 
         names = [package.name for package in self.resolved_packages]
         if not names:
@@ -558,6 +578,13 @@ class ProjectConfig:
             raise ConfigError("release_workflow requires tools.release")
         if github.docs_workflow and not (tools.doc and tools.doc.sphinx):
             raise ConfigError("docs_workflow requires tools.doc.sphinx")
+
+    def _check_metadata(self):
+        description = self.description
+        if description is not None and (
+            not description.strip() or description.splitlines() != [description]
+        ):
+            raise ConfigError("description must be a single, non-empty line")
 
     def _check_patch_release(self, version: tuple[int, int]):
         """

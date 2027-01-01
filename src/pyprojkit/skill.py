@@ -125,6 +125,13 @@ def _render_project(config: ProjectConfig) -> str:
         )
 
     tools = config.tools
+    if config.description is not None:
+        lines.append(
+            "- The project's brief description is set by `ProjectConfig.description` in "
+            "`pyprojconf.py`. Never edit it between `<!-- pyprojkit-description-start "
+            "-->` and `<!-- pyprojkit-description-end -->` markers, including those in "
+            f"documentation pages: change it there and run `{sync_cmd}` instead."
+        )
     if tools.examples and tools.test and tools.doit:
         lines.append(
             "- Content between `<!-- pyprojkit-example-start ... -->` and "

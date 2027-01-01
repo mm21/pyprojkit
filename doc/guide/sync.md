@@ -10,6 +10,7 @@ The sync engine owns:
 - A header comment at the top of `pyproject.toml` noting the file is managed (in part) by PyProjKit
 - `project.requires-python`
 - Python version classifiers (other classifiers are untouched)
+- With `tools.project_metadata=True`, which is part of the recommended tools, `project.description`; see [Description](#project-description)
 - Individual key/value pairs within tool tables, each marked with an inline `# pyprojkit-managed` comment
 - With `uv_build_backend=True`, `build-system.build-backend` and `build-system.requires`, each marked with an inline `# pyprojkit-tracked` comment: when the installed uv is newer than the required range (or the project isn't on `uv_build` yet), they're updated to `build-backend = "uv_build"` and `uv_build>=X.Y.Z,<X.Y+1.0` for the installed version, the same form `uv init` generates. A requirement whose range already covers the installed uv is left alone, and an older uv never downgrades it. Unlike managed fields, tracked fields can be edited by hand, and disabling the option strips the marker but keeps the fields
 
@@ -31,6 +32,7 @@ The skill is written to `.claude/skills/pyprojkit-python/SKILL.md` by default; s
 
 The generated skill file is overwritten on every sync (so it tracks both your configuration and PyProjKit updates) and removed when dropped from the configuration; disable entirely with `skill=None`. The `pyprojkit-` prefix namespaces the skill, so it never collides with your own skills.
 
+(readme-processing)=
 ## README processing
 
 With `ProjectConfig.process_readme=True`, sync replaces the content between pairs of marker comments in `README.md`. Each feature is only used if its markers are present, and everything outside of the markers is left alone. Markers in code, such as the examples below, are ignored.
@@ -52,6 +54,17 @@ To insert badges chosen based on the rest of the configuration, add these marker
 | Preflight, release, docs workflows | The respective [GitHub workflow](#github-integration) is configured |
 
 You can add other badges outside of the markers. To show them inline with the generated ones, put the start marker on the same line as the preceding badge: a comment at the start of a line begins a new paragraph.
+
+### Description
+
+To insert `ProjectConfig.description` as a paragraph, add these markers, each on its own line:
+
+```markdown
+<!-- pyprojkit-description-start -->
+<!-- pyprojkit-description-end -->
+```
+
+These also work in documentation pages, i.e. all `.md` files in the Sphinx source directory if `tools.doc.sphinx` is set, even without `process_readme`.
 
 (included-files)=
 ### Included files
