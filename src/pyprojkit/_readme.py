@@ -235,6 +235,17 @@ def _render_include_block(context: _Context, params: dict[str, str]) -> str:
     return f"\n{content}\n" if content else "\n"
 
 
+def _render_documentation_block(context: _Context, params: dict[str, str]) -> str:
+    if params:
+        raise ConfigError("README.md: documentation doesn't take parameters")
+    if (url := context.config.resolved_documentation_url) is None:
+        raise ConfigError(
+            "README.md: documentation marker requires ProjectConfig.documentation_url "
+            "or GitHubConfig.docs_workflow"
+        )
+    return f"\nView the full documentation here: <{url}>\n"
+
+
 def _resolve_include(root: Path, params: dict[str, str]) -> Path:
     file = params.get("file")
     if not file:
@@ -494,6 +505,7 @@ _HANDLERS: dict[str, Callable[[_Context, dict[str, str]], str]] = {
     "badges": _render_badges_block,
     DESCRIPTION_NAME: _render_description_block,
     "include": _render_include_block,
+    "documentation": _render_documentation_block,
 }
 """
 Functions rendering the content between markers, by name.
