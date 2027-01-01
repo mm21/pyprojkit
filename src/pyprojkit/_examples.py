@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
 
+from ._format import format_markdown
 from ._markers import EXAMPLE_NAME, PAGE_NAMES, Marker, pair_markers
 from ._readme import find_blocks, find_included_files, render_readme
 from ._run import run
@@ -169,7 +170,14 @@ def sync_examples(config: ProjectConfig, root: Path, test_root: Path | None = No
                     _indent_block(content, page.text, start),
                 ]
                 position = end.start
-            updated[page.path] = "".join([*output, page.text[position:]])
+            # as done by the `format` task, which would otherwise undo changes: code has
+            # less indent here than in the testcase
+            updated[page.path] = format_markdown(
+                config,
+                root,
+                page.path.relative_to(root),
+                "".join([*output, page.text[position:]]),
+            )
 
     # update files included in the README
     readme_path = root / "README.md"

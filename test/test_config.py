@@ -95,7 +95,7 @@ def test_to_toml_key_mapping(config: ProjectConfig):
     assert ruff_lint == {"select": ["I", "F", "UP", "B", "C4", "SIM"]}
 
     ruff = RuffFormatConfig.create_recommended().to_toml(config)
-    assert ruff == {"cache-dir": "__cache__/ruff", "extend-exclude": ["*.md"]}
+    assert ruff == {"cache-dir": "__cache__/ruff"}
 
     tomlsort = TomlSortConfig.create_recommended().to_toml(config)
     assert tomlsort == {

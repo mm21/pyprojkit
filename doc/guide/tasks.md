@@ -20,7 +20,7 @@ or all at once: `globals().update(factory.create_all_tasks())`, which creates ev
 | Task | Description |
 | --- | --- |
 | `sync` | Update `pyproject.toml` from `pyprojconf.py` |
-| `format` | Run the configured formatter chain over the project |
+| `format` | Run the configured formatter chain over the project, then update [files included](#included-files) in `README.md` |
 | `test` | Run pytest with coverage (HTML + XML) and JUnit output |
 | `examples` | Update [examples](#example-testcases) in `README.md` and documentation from testcases |
 | `badges` | Generate coverage badge via genbadge, rounded down to a whole percent |

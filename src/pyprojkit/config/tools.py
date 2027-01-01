@@ -149,6 +149,7 @@ class RuffLintConfig(BaseFormatterConfig):
 class RuffFormatConfig(BaseFormatterConfig):
     """
     Configuration for ruff's formatter, which formats code; nearly identical to black.
+    Also formats Python code blocks in Markdown files, including `README.md`.
 
     Settings are top-level ones, also used by the linter. `target-version` isn't set
     since ruff infers it from `requires-python`.
@@ -158,17 +159,9 @@ class RuffFormatConfig(BaseFormatterConfig):
 
     cache_dir: str | None = field(default=None, metadata={"toml": "cache-dir"})
 
-    extend_exclude: tuple[str, ...] | None = field(
-        default=None, metadata={"toml": "extend-exclude"}
-    )
-    """
-    Patterns to exclude in addition to ruff's defaults. Markdown is excluded by
-    `create_recommended()`, as ruff would otherwise format its code blocks.
-    """
-
     @classmethod
     def create_recommended(cls) -> Self:
-        return cls(cache_dir=str(_paths.RUFF_CACHE_PATH), extend_exclude=("*.md",))
+        return cls(cache_dir=str(_paths.RUFF_CACHE_PATH))
 
     def command(self, py_paths: list[str], toml_paths: list[str]) -> list[str]:
         return ["ruff", "format"] + py_paths

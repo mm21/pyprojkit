@@ -40,6 +40,7 @@ from doit.tools import create_folder
 
 from . import _paths
 from ._examples import get_assets_dir, sync_examples
+from ._format import format_readme
 from ._readme import find_included_files
 from ._release import ReleaseError, ReleaseOptions, Releaser
 from ._run import cleanup_dir, run
@@ -375,7 +376,8 @@ class TaskFactory:
 
     def create_format_task(self) -> TaskCreator:
         """
-        Create `format` task which runs the configured formatters.
+        Create `format` task which runs the configured formatters, then updates files
+        included in `README.md`.
         """
         config, root = self._config, self._root
         formatting = self._require(config.tools.formatting, "tools.formatting")
@@ -384,13 +386,16 @@ class TaskFactory:
             # aggregate files to format
             py_paths, toml_paths = _split_code_paths(config.get_code_paths(root))
 
-            actions = [
+            actions: list[_Action] = [
                 (
                     run,
                     (formatter.command(py_paths, toml_paths), set(formatter.expect_rc)),
+                    {},
                 )
                 for formatter in formatting.formatters
             ]
+            # included files may have been formatted
+            actions.append((format_readme, (config, root), {}))
 
             return Task(
                 "format",

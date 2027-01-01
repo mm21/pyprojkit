@@ -160,7 +160,6 @@ def test_field_preservation(project: Path, config: ProjectConfig):
     doc = tomlkit.parse(text)
     ruff = _get_table(doc, "tool.ruff")
     assert ruff["cache-dir"] == "__cache__/ruff"
-    assert ruff["extend-exclude"] == ["*.md"]
 
 
 def test_migration_legacy_format(config: ProjectConfig):

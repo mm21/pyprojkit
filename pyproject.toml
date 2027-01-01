@@ -126,7 +126,6 @@ testpaths = ["test"]  # pyprojkit-managed
 
 [tool.ruff]
 cache-dir = "__cache__/ruff"  # pyprojkit-managed
-extend-exclude = ["*.md"]  # pyprojkit-managed
 
 [tool.ruff.lint]
 select = [

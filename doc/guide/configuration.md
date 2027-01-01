@@ -15,7 +15,8 @@ To exclude known-broken minor versions, use `RequiresPython((3, 12), exclude=[(3
 `min` and `max` also accept (major, minor, patch), e.g. when a dependency requires a specific patch release:
 
 ```python
-requires_python = RequiresPython((3, 13, 7), max=(3, 14))  # requires-python = ">=3.13.7,<3.14"
+# requires-python = ">=3.13.7,<3.14"
+requires_python = RequiresPython((3, 13, 7), max=(3, 14))
 pinned_python = PythonVersions(3, (13, 13))
 ```
 
@@ -106,9 +107,12 @@ config = ProjectConfig(
 To tweak a managed value, replace it in the tool's config:
 
 ```python
-tools=replace(
-    create_recommended_tools(),
-    test=TestConfig(pytest=PytestConfig(addopts="-x")),
+config = ProjectConfig(
+    ...,
+    tools=replace(
+        create_recommended_tools(),
+        test=TestConfig(pytest=PytestConfig(addopts="-x")),
+    ),
 )
 ```
 
@@ -147,6 +151,13 @@ formatting = FormattingConfig(
 ```
 
 To ignore individual rules, add `ignore` to `[tool.ruff.lint]` in `pyproject.toml`.
+
+Ruff also formats Python code blocks in `README.md` and in Markdown files within the formatted directories, e.g. `doc`. Each block is formatted like a module, so an argument such as `tools=...` on its own becomes an assignment: show it within a call instead. To leave a block as it is, put it between `<!-- fmt: off -->` and `<!-- fmt: on -->`. To leave all Markdown files as they are, exclude them in `pyproject.toml`:
+
+```toml
+[tool.ruff]
+extend-exclude = ["*.md"]
+```
 
 To use autoflake, black, or isort instead of ruff, use `AutoflakeConfig`, `BlackConfig`, or `IsortConfig`, and add the tools to your development dependencies: the `format` extra doesn't include them.
 

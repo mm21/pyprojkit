@@ -60,7 +60,7 @@ def test_format_task(project: Path):
     assert task.name == "format"
 
     # actions in formatter order
-    cmds = [_py_action(action).args[0] for action in task.actions]
+    cmds = [_py_action(action).args[0] for action in task.actions[:-1]]
     assert [cmd[0] for cmd in cmds] == [
         "ruff",
         "docfmt",

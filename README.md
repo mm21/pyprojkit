@@ -139,7 +139,8 @@ To exclude known-broken minor versions, use `RequiresPython((3, 12), exclude=[(3
 `min` and `max` also accept (major, minor, patch), e.g. when a dependency requires a specific patch release:
 
 ```python
-requires_python = RequiresPython((3, 13, 7), max=(3, 14))  # requires-python = ">=3.13.7,<3.14"
+# requires-python = ">=3.13.7,<3.14"
+requires_python = RequiresPython((3, 13, 7), max=(3, 14))
 pinned_python = PythonVersions(3, (13, 13))
 ```
 
@@ -229,9 +230,12 @@ config = ProjectConfig(
 To tweak a managed value, replace it in the tool's config:
 
 ```python
-tools=replace(
-    create_recommended_tools(),
-    test=TestConfig(pytest=PytestConfig(addopts="-x")),
+config = ProjectConfig(
+    ...,
+    tools=replace(
+        create_recommended_tools(),
+        test=TestConfig(pytest=PytestConfig(addopts="-x")),
+    ),
 )
 ```
 
@@ -270,6 +274,13 @@ formatting = FormattingConfig(
 ```
 
 To ignore individual rules, add `ignore` to `[tool.ruff.lint]` in `pyproject.toml`.
+
+Ruff also formats Python code blocks in `README.md` and in Markdown files within the formatted directories, e.g. `doc`. Each block is formatted like a module, so an argument such as `tools=...` on its own becomes an assignment: show it within a call instead. To leave a block as it is, put it between `<!-- fmt: off -->` and `<!-- fmt: on -->`. To leave all Markdown files as they are, exclude them in `pyproject.toml`:
+
+```toml
+[tool.ruff]
+extend-exclude = ["*.md"]
+```
 
 To use autoflake, black, or isort instead of ruff, use `AutoflakeConfig`, `BlackConfig`, or `IsortConfig`, and add the tools to your development dependencies: the `format` extra doesn't include them.
 
@@ -321,7 +332,10 @@ Files synced by PyProjKit < 0.4 (whole-table ownership with a `[tool.pyprojkit]`
 PyProjKit generates a `pyprojkit-python` skill in the [Agent Skills](https://agentskills.io) format, usable by any agent which supports it (Claude Code, Codex, Cursor, etc). Its content is derived from your configuration: the Python versions to target, conventions such as placing internal (`_`-prefixed) symbols after public ones of the same kind, and, when `doit` is enabled, a checklist of the workflow tasks you've enabled to run before finishing a task — `doit init` with mkinit, `doit format` with formatting, `doit analysis` with analysis, `doit test` with testing Commands are prefixed with `<workflow_tool> run` when a workflow tool is configured.
 
 ```python
-tools=replace(ToolsConfig(), skill=SkillConfig())
+config = ProjectConfig(
+    ...,
+    tools=replace(ToolsConfig(), skill=SkillConfig()),
+)
 ```
 
 The skill is written to `.claude/skills/pyprojkit-python/SKILL.md` by default; set `SkillConfig.skills_dir` to write it elsewhere, e.g. `skills_dir=".agents/skills"` for agents reading the cross-agent location.
@@ -441,7 +455,7 @@ or all at once: `globals().update(factory.create_all_tasks())`, which creates ev
 | Task | Description |
 | --- | --- |
 | `sync` | Update `pyproject.toml` from `pyprojconf.py` |
-| `format` | Run the configured formatter chain over the project |
+| `format` | Run the configured formatter chain over the project, then update [files included](#included-files) in `README.md` |
 | `test` | Run pytest with coverage (HTML + XML) and JUnit output |
 | `examples` | Update [examples](#example-testcases) in `README.md` and documentation from testcases |
 | `badges` | Generate coverage badge via genbadge, rounded down to a whole percent |
@@ -552,6 +566,8 @@ A testcase can be shown in several places, e.g. to have other text between its c
 The `examples` task runs the testcases which are referenced by markers, then updates `README.md`, the files it includes, and all `.md` files in the Sphinx source directory. Examples in `README.md` require `process_readme=True`. When a page with examples is [included](#included-files) in the README, it's updated there too.
 
 Nothing is written if a testcase fails or is skipped, or if a marker is invalid, e.g. if it refers to a testcase, part or file which doesn't exist.
+
+If formatting uses ruff, Python code blocks are formatted as they are by the `format` task. This includes those showing the output of an example.
 
 Images are written to `doc/_static/examples` if Sphinx is enabled, else `assets/examples`; set `ExamplesConfig.assets_dir` to use another directory. Commit them along with the pages. Files there which aren't used by any example are listed in a warning, but not removed.
 

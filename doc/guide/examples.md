@@ -84,6 +84,8 @@ The `examples` task runs the testcases which are referenced by markers, then upd
 
 Nothing is written if a testcase fails or is skipped, or if a marker is invalid, e.g. if it refers to a testcase, part or file which doesn't exist.
 
+If formatting uses ruff, Python code blocks are formatted as they are by the `format` task. This includes those showing the output of an example.
+
 Images are written to `doc/_static/examples` if Sphinx is enabled, else `assets/examples`; set `ExamplesConfig.assets_dir` to use another directory. Commit them along with the pages. Files there which aren't used by any example are listed in a warning, but not removed.
 
 `doit preflight --check` fails if anything generated from an example would change: its code, text, or images. Files are compared exactly, so an example's output must be the same each time and on each machine running the check. Rendered images such as `.png` files may depend on the version of the tool which renders them; if so, use the same version everywhere, or show an `.svg` file instead.
