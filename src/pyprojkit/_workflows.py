@@ -14,7 +14,7 @@ import yamlcore
 
 from . import _paths
 from .config.github import (
-    DocsWorkflowConfig,
+    GitHubConfig,
     PreflightWorkflowConfig,
     ReleaseWorkflowConfig,
 )
@@ -99,17 +99,19 @@ def render_workflows(config: ProjectConfig, pyproject: str) -> dict[str, str]:
     result: dict[str, str] = {}
     if preflight := github.preflight_workflow:
         result[PREFLIGHT_WORKFLOW] = _render(
-            _preflight_workflow(config, preflight, uv_version),
+            _preflight_workflow(config, github, preflight, uv_version),
             preflight.env,
             preflight.overrides,
         )
     if release := github.release_workflow:
         result[RELEASE_WORKFLOW] = _render(
-            _release_workflow(release, uv_version), release.env, release.overrides
+            _release_workflow(github, release, uv_version),
+            release.env,
+            release.overrides,
         )
     if docs := github.docs_workflow:
         result[DOCS_WORKFLOW] = _render(
-            _docs_workflow(docs, uv_version), docs.env, docs.overrides
+            _docs_workflow(github, uv_version), docs.env, docs.overrides
         )
     return result
 
@@ -126,7 +128,10 @@ def _get_uv_version(pyproject: str) -> str:
 
 
 def _preflight_workflow(
-    config: ProjectConfig, preflight: PreflightWorkflowConfig, uv_version: str
+    config: ProjectConfig,
+    github: GitHubConfig,
+    preflight: PreflightWorkflowConfig,
+    uv_version: str,
 ) -> dict[str, Any]:
     on: dict[str, Any] = {"push": {"branches": list(preflight.branches)}}
     if preflight.pull_request:
@@ -137,7 +142,7 @@ def _preflight_workflow(
         "preflight": {
             "runs-on": "ubuntu-latest",
             "steps": [
-                *_setup_steps(uv_version),
+                *_setup_steps(github, uv_version),
                 {"run": "uv run --locked doit preflight --check"},
             ],
         }
@@ -152,7 +157,7 @@ def _preflight_workflow(
             },
             "runs-on": "${{ matrix.os }}",
             "steps": [
-                *_setup_steps(uv_version),
+                *_setup_steps(github, uv_version, any_os=True),
                 {"run": f"uv run --locked {'nox' if use_nox else 'doit test'}"},
             ],
         }
@@ -166,7 +171,7 @@ def _preflight_workflow(
 
 
 def _release_workflow(
-    release: ReleaseWorkflowConfig, uv_version: str
+    github: GitHubConfig, release: ReleaseWorkflowConfig, uv_version: str
 ) -> dict[str, Any]:
     check_steps: list[dict[str, Any]] = []
     checkout: dict[str, Any] = {"fetch-depth": 0}
@@ -217,7 +222,7 @@ def _release_workflow(
                 "runs-on": "ubuntu-latest",
                 "steps": [
                     *check_steps,
-                    *_setup_steps(uv_version, checkout),
+                    *_setup_steps(github, uv_version, checkout),
                     {
                         "run": f'git config user.name "{_BOT_NAME}"\n'
                         f'git config user.email "{_BOT_EMAIL}"\n'
@@ -238,7 +243,7 @@ def _release_workflow(
     }
 
 
-def _docs_workflow(_: DocsWorkflowConfig, uv_version: str) -> dict[str, Any]:
+def _docs_workflow(github: GitHubConfig, uv_version: str) -> dict[str, Any]:
     return {
         "name": "Docs",
         "on": {
@@ -259,7 +264,7 @@ def _docs_workflow(_: DocsWorkflowConfig, uv_version: str) -> dict[str, Any]:
             "build": {
                 "runs-on": "ubuntu-latest",
                 "steps": [
-                    *_setup_steps(uv_version, {"ref": "${{ inputs.ref }}"}),
+                    *_setup_steps(github, uv_version, {"ref": "${{ inputs.ref }}"}),
                     {"run": "uv run --locked doit doc"},
                     {
                         "uses": _action("actions/upload-pages-artifact"),
@@ -284,15 +289,30 @@ def _docs_workflow(_: DocsWorkflowConfig, uv_version: str) -> dict[str, Any]:
 
 
 def _setup_steps(
-    uv_version: str, checkout: dict[str, Any] | None = None
+    github: GitHubConfig,
+    uv_version: str,
+    checkout: dict[str, Any] | None = None,
+    any_os: bool = False,
 ) -> list[dict[str, Any]]:
+    """
+    Get the steps with which each job using the project starts.
+
+    :param any_os: Whether the job may run on an OS other than Linux
+    """
     checkout_step: dict[str, Any] = {"uses": _action("actions/checkout")}
     if checkout:
         checkout_step["with"] = checkout
-    return [
+    steps = [
         checkout_step,
         {"uses": _action("astral-sh/setup-uv"), "with": {"version": uv_version}},
     ]
+    if github.apt_packages:
+        apt_step = {
+            "run": "sudo apt-get update && sudo apt-get install -y "
+            f"--no-install-recommends {' '.join(github.apt_packages)}"
+        }
+        steps.append({"if": "runner.os == 'Linux'", **apt_step} if any_os else apt_step)
+    return [*steps, *map(dict, github.setup_steps)]
 
 
 def _action(name: str) -> str:

@@ -194,6 +194,130 @@ def test_deploy_key_invalid(value: Any):
     assert "dummy-key" not in str(exc_info.value)
 
 
+def test_setup_steps(config: ProjectConfig):
+    """
+    Setup steps are added to each job which checks out the project, after installing uv
+    and before anything else.
+    """
+    workflows: dict[str, Any] = {
+        "preflight_workflow": PreflightWorkflowConfig(extra_os=("macos-latest",)),
+        "release_workflow": ReleaseWorkflowConfig(use_deploy_key=True),
+        "docs_workflow": DocsWorkflowConfig(),
+    }
+    packages = ["libz1", "g++", "liba1:arm64", "bar=1:2.0~rc1-3", "baz/noble-backports"]
+    apt = (
+        "sudo apt-get update && sudo apt-get install -y --no-install-recommends "
+        "libz1 g++ liba1:arm64 bar=1:2.0~rc1-3 baz/noble-backports"
+    )
+    raw = [
+        {"uses": "some/action@v1", "with": {"key": "value"}},
+        {"if": "runner.os == 'macOS'", "run": "first\nsecond\n"},
+    ]
+
+    def get_jobs(**kwargs: Any) -> dict[str, dict[str, Any]]:
+        loaded = _load(config, **workflows, **kwargs)
+        return {
+            name: job
+            for workflow in loaded.values()
+            for name, job in workflow["jobs"].items()
+        }
+
+    default = get_jobs()
+    assert set(default) == {"preflight", "test", "release", "build", "deploy"}
+
+    for kwargs, apt_steps, raw_steps in (
+        ({"apt_packages": packages}, [{"run": apt}], []),
+        ({"setup_steps": raw}, [], raw),
+        ({"apt_packages": packages, "setup_steps": raw}, [{"run": apt}], raw),
+    ):
+        jobs = get_jobs(**kwargs)
+        assert jobs.pop("deploy") == default["deploy"]
+        for name, job in jobs.items():
+            # only jobs on other runners need a condition
+            condition = {"if": "runner.os == 'Linux'"} if name == "test" else {}
+            added = [*({**condition, **step} for step in apt_steps), *raw_steps]
+            steps = list(default[name]["steps"])
+            index = next(
+                i for i, s in enumerate(steps) if "setup-uv@" in s.get("uses", "")
+            )
+            steps[index + 1 : index + 1] = added
+            assert job == {**default[name], "steps": steps}
+
+
+def test_setup_steps_default(config: ProjectConfig):
+    """
+    Nothing changes if there are no setup steps.
+    """
+    workflows = {"preflight_workflow": PreflightWorkflowConfig()}
+    assert _render(config, **workflows) == _render(
+        config, **workflows, apt_packages=[], setup_steps=[]
+    )
+    assert _render(config, **workflows)["pyprojkit-preflight.yml"].endswith(
+        "          version: 0.11.6\n"
+        "      - run: uv run --locked doit preflight --check\n"
+    )
+
+
+def test_setup_steps_overrides(config: ProjectConfig):
+    """
+    Overrides are applied last, replacing all steps.
+    """
+    steps = [{"run": "true"}]
+    preflight = PreflightWorkflowConfig(
+        overrides={"jobs": {"preflight": {"steps": steps}}}
+    )
+    workflow = _load(
+        config,
+        preflight_workflow=preflight,
+        apt_packages=["foo"],
+        setup_steps=[{"run": "false"}],
+    )["pyprojkit-preflight.yml"]
+    assert workflow["jobs"]["preflight"]["steps"] == steps
+
+
+@pytest.mark.parametrize("packages", ["libfoo1", "", {"libfoo1"}, None, 1])
+def test_apt_packages_invalid_type(packages: Any):
+    with pytest.raises(ConfigError, match="must be a sequence of package names"):
+        GitHubConfig(repo="me/pkg", apt_packages=packages)
+
+
+@pytest.mark.parametrize(
+    "package",
+    [
+        "",
+        "a b",
+        "foo\n",
+        "foo;true",
+        "foo&&true",
+        "$(true)",
+        "`true`",
+        "${{ github.token }}",
+        "foo>file",
+        "foo*",
+        "foo=",
+        "foo=1.*",
+        "foo=~",
+        "foo=1/noble",
+        "Foo",
+        "./foo.deb",
+        "-foo",
+        "--allow-downgrades",
+        "foo-",  # apt-get would remove it
+        "foo:",
+        1,
+    ],
+)
+def test_apt_packages_invalid(package: Any):
+    with pytest.raises(ConfigError, match="Invalid package in apt_packages"):
+        GitHubConfig(repo="me/pkg", apt_packages=["valid", package])
+
+
+@pytest.mark.parametrize("steps", ["run", {"run": "true"}, ["true"], None])
+def test_setup_steps_invalid(steps: Any):
+    with pytest.raises(ConfigError, match="must be a sequence of mappings"):
+        GitHubConfig(repo="me/pkg", setup_steps=steps)
+
+
 def test_github_config_invalid(config: ProjectConfig):
     with pytest.raises(ConfigError, match="Invalid GitHub repository"):
         GitHubConfig(repo="https://github.com/me/pkg")
@@ -230,6 +354,8 @@ def test_skill(config: ProjectConfig):
     enabled.tools.test.coverage_report = CoverageReportConfig(fail_under=100)
     content = render_skill(enabled)
     assert "## GitHub workflows" in content
+    assert "packages in `GitHubConfig.apt_packages`" in content
+    assert "steps to `GitHubConfig.setup_steps`" in content
     assert "gh workflow run pyprojkit-release.yml -f resume=v1.2.3" in content
     assert "gh workflow run pyprojkit-docs.yml -f ref=<tag>" in content
     assert "uv run doit release --github --dry-run" in content
