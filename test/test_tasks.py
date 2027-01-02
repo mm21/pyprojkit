@@ -165,6 +165,47 @@ def test_publish_task(project: Path):
     assert build_cmd[:3] == ["uv", "build", "--out-dir"]
 
 
+def test_normalize_svg(tmp_path: Path):
+    """
+    Attributes are sorted, so that the same badge is always the same file.
+    """
+    path = tmp_path / "badge.svg"
+    path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1">'
+        '<rect y="2" x="1" /></svg>'
+    )
+    tasks._normalize_svg(path)
+    assert path.read_text() == (
+        '<svg xmlns="http://www.w3.org/2000/svg" height="1" width="2">'
+        '<rect x="1" y="2" /></svg>'
+    )
+
+
+def test_run_publish_task(project: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Only newly built artifacts are published.
+    """
+    out_dir = Path("__out__/uv")
+    out_dir.mkdir(parents=True)
+    (out_dir / "stale.whl").touch()
+    cmds: list[list[str]] = []
+
+    def fake_run(cmd: list[str]):
+        cmds.append(cmd)
+        if cmd[1] == "build":
+            out_dir.mkdir()
+            (out_dir / "pkg.whl").touch()
+            (out_dir / "pkg.tar.gz").touch()
+
+    monkeypatch.setattr(tasks, "run", fake_run)
+    actions = tasks._task_actions(TaskFactory().create_publish_task())
+    assert tasks._run_actions(actions) is None
+    assert cmds == [
+        ["uv", "build", "--out-dir", str(out_dir)],
+        ["uv", "publish", str(out_dir / "pkg.tar.gz"), str(out_dir / "pkg.whl")],
+    ]
+
+
 def test_opt_in_tasks(
     project: Path, config: ProjectConfig, monkeypatch: pytest.MonkeyPatch
 ):
@@ -513,6 +554,70 @@ def test_preflight_invalid_jobs(project: Path, config: ProjectConfig):
     result = _run_preflight(task)
     assert isinstance(result, TaskFailed)
     assert result.message == "--jobs must be at least 1, got 0"
+
+
+def test_run_actions():
+    """
+    Actions fail as they do in doit, and later ones aren't run.
+    """
+    ran: list[str] = []
+
+    def error():
+        raise ValueError("invalid")
+
+    def run_actions(func: Callable[[], object]) -> str | None:
+        return tasks._run_actions([(func, (), {}), (ran.append, ("next",), {})])
+
+    assert run_actions(error) == "ValueError: invalid"
+    assert run_actions(lambda: False) == "action returned False"
+    assert run_actions(lambda: TaskFailed("failed")) == "failed"
+    assert not ran
+    assert run_actions(lambda: None) is None
+    assert ran == ["next"]
+
+
+def test_print_output(capsys: pytest.CaptureFixture[str]):
+    """
+    Output always ends with a newline, so that what follows is on its own line.
+    """
+    for output in ("a", "b\n", ""):
+        tasks._print_output(output)
+    assert capsys.readouterr().out == "a\nb\n"
+
+
+def test_preflight_sync_only(
+    project: Path, config: ProjectConfig, capsys: pytest.CaptureFixture[str]
+):
+    """
+    There may not be any steps to run in parallel.
+    """
+    minimal = replace(config, tools=ToolsConfig())
+    task_creator = TaskFactory(config=minimal).create_preflight_task()
+    assert _run_preflight(task_creator(check=False, no_test=False, jobs=2)) is None
+    out = capsys.readouterr().out
+    assert "##### Step: sync\n" in out
+    assert "at a time" not in out
+
+
+def test_preflight_interrupt(
+    project: Path, config: ProjectConfig, monkeypatch: pytest.MonkeyPatch
+):
+    """
+    Interrupting a parallel step stops preflight instead of being reported as a failure.
+    """
+
+    def interrupt(cmd: list[str]):
+        raise KeyboardInterrupt
+
+    _fake_run(monkeypatch, effects={"mypy": interrupt})
+    badges: list[object] = []
+    monkeypatch.setattr(tasks, "sync", lambda *_: None)
+    monkeypatch.setattr(tasks, "_write_coverage_badge", lambda *a: badges.append(a))
+
+    task_creator = TaskFactory(config=_enable_all(config)).create_preflight_task()
+    with pytest.raises(KeyboardInterrupt):
+        _run_preflight(task_creator(check=False, no_test=False, jobs=2))
+    assert not badges
 
 
 def test_compare(capsys: pytest.CaptureFixture[str]):

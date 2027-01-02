@@ -68,7 +68,10 @@ def test_preflight_workflow(config: ProjectConfig):
         extra_os=("macos-latest",),
         env={"KEY": "value"},
         overrides={
-            "on": {"schedule": [{"cron": "0 0 * * 0"}]},
+            "on": {
+                "push": {"paths": ("src/**", "test/**")},  # written as a list
+                "schedule": [{"cron": "0 0 * * 0"}],
+            },
             "jobs": {"preflight": {"timeout-minutes": 30}},
         },
     )
@@ -76,7 +79,10 @@ def test_preflight_workflow(config: ProjectConfig):
         "pyprojkit-preflight.yml"
     ]
     assert workflow["on"] == {
-        "push": {"branches": ["main", "release/*"]},
+        "push": {
+            "branches": ["main", "release/*"],
+            "paths": ["src/**", "test/**"],
+        },
         "workflow_dispatch": {},
         "schedule": [{"cron": "0 0 * * 0"}],
     }
