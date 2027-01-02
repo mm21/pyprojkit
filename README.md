@@ -37,6 +37,8 @@ View the full documentation here: <https://mm21.github.io/pyprojkit/>
   - [Updating examples](#updating-examples)
 - [Releases](#releases)
 - [GitHub integration](#github-integration)
+  - [Native dependencies and setup steps](#native-dependencies-and-setup-steps)
+  - [Triggering workflows](#triggering-workflows)
   - [Initial repo setup](#initial-repo-setup)
 - [nox sessions](#nox-sessions)
 - [Sphinx extension](#sphinx-extension)
@@ -715,6 +717,34 @@ github = GitHubConfig(
 - `pyprojkit-docs.yml` builds documentation and deploys it to GitHub Pages, triggered by `doit release --github` or manually
 
 Anything without a dedicated option can be set via `overrides`, which is merged into the generated workflow. Like the agent skill, these files are overwritten on sync and removed when dropped from the configuration. The `pyprojkit-` prefix is reserved: sync removes any `pyprojkit-*.yml` workflow it doesn't generate, such as those from older versions of pyprojkit. Actions are pinned by commit, and uv to the minimum version allowed by the `uv_build` requirement (or `GitHubConfig.uv_version`), so new releases of them don't break existing workflows.
+
+### Native dependencies and setup steps
+
+If the project needs anything which isn't installed by uv, such as native libraries, set `apt_packages` and `setup_steps`:
+
+```python
+github = GitHubConfig(
+    repo="me/my-package",
+    apt_packages=("libcairo2", "ffmpeg"),
+    setup_steps=(
+        {
+            "uses": "actions/setup-node@<commit>",
+            "with": {"node-version": "24"},
+        },
+        {"run": "npm ci"},
+    ),
+    preflight_workflow=PreflightWorkflowConfig(),
+)
+```
+
+- `apt_packages` are installed using `apt-get`, without recommended packages. On any `extra_os`, they're only installed if it's Linux
+- `setup_steps` are GitHub Actions steps for anything else, added as given. To limit one to certain runners, give it a condition, e.g. `"if": "runner.os == 'macOS'"`
+
+They're added to every job which checks out the project, i.e. those of the preflight and release workflows, and the one which builds documentation. They run in this order, after uv is installed and before the project's own commands. Use these instead of overriding `steps`, which replaces all steps of a job, as lists aren't merged.
+
+Setup steps in the release job run with its permissions, which allow pushing to the repository and publishing to PyPI. Only use third-party actions you trust, and pin them by commit, as tags can be moved.
+
+### Triggering workflows
 
 Trigger workflows from GitHub's Actions tab or the command line:
 
