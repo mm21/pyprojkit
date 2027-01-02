@@ -67,6 +67,7 @@ from typing import Any
 
 import tomlkit
 from tomlkit import TOMLDocument
+from tomlkit.container import Container
 from tomlkit.items import AoT, InlineTable, Item, Null, Table
 
 from ._assets import ASSETS_DIR, STATIC_DIR, get_assets
@@ -548,10 +549,9 @@ def _migrate_pytest_ini(doc: TOMLDocument, managed: set[str]):
     `[tool.pytest]` table. Settings which are managed in the latter are dropped; any
     others must be moved by hand, since their values may need different types.
     """
-    table = _find_table(doc, _PYTEST_INI_TABLE)
-    if table is None:
-        return
-    if remaining := [key for key in table if key not in managed]:
+    # the table may be split, e.g. if it has subtables defined elsewhere
+    tables = [table for path, table in _walk_tables(doc) if path == _PYTEST_INI_TABLE]
+    if remaining := [key for table in tables for key in table if key not in managed]:
         raise ConfigError(
             f"pytest settings in [{_PYTEST_INI_TABLE}] can't be used along with "
             f"[{PytestConfig.table_path}]; move them there using native TOML types: "
@@ -774,33 +774,40 @@ def _set_field(doc: TOMLDocument, path: str, key: str, value: Any):
 
 
 def _delete_field(doc: TOMLDocument, path: str, key: str):
+    """
+    Delete an existing field, along with its table if now empty. If the table is split,
+    its other parts are left alone.
+    """
     table = _find_table(doc, path, key)
-    if table is None or key not in table:
-        return
+    assert table is not None
     del table[key]
     if len(table) == 0:
-        _delete_table(doc, path)
+        _remove_table(doc, table)
 
 
 def _delete_table(doc: TOMLDocument, path: str):
-    parts = path.split(".")
+    """
+    Delete all parts of the table at the given dotted path, if it exists.
+    """
+    for table in [table for p, table in _walk_tables(doc) if p == path]:
+        _remove_table(doc, table)
 
-    # walk to leaf's parent
-    containers: list[Any] = [doc]
-    for part in parts[:-1]:
-        container = containers[-1].get(part)
-        if container is None:
-            return
-        containers.append(container)
 
-    if parts[-1] not in containers[-1]:
-        return
-    del containers[-1][parts[-1]]
+def _remove_table(container: Container, table: Table) -> bool:
+    """
+    Remove a physical table, along with any parents emptied by doing so. Deleting it by
+    key instead would also delete other tables with the same path.
 
-    # prune emptied parents (but never the document itself)
-    for i in range(len(containers) - 1, 0, -1):
-        if len(containers[i]) == 0:
-            del containers[i - 1][parts[i - 1]]
+    :return: Whether the table was found in the container
+    """
+    for i, (_, item) in enumerate(container.body):
+        if not isinstance(item, Table):
+            continue
+        if item is table or _remove_table(item.value, table):
+            if item is table or len(item) == 0:
+                container._remove_at(i)
+            return True
+    return False
 
 
 def _to_item(value: Any) -> Any:
