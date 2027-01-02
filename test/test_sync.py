@@ -30,6 +30,8 @@ from pyprojkit.sync import _get_uv_version, render
 
 HEADER = "# managed (in part) by pyprojkit: https://github.com/mm21/pyprojkit"
 
+_PROJECT = '[project]\nname = "fixture-pkg"\nversion = "0.1.0"\n'
+
 SKILL_PATH = Path(".claude") / "skills" / "pyprojkit-python" / "SKILL.md"
 
 
@@ -388,6 +390,61 @@ def test_migrate_pytest_ini_unmanaged(project: Path, config: ProjectConfig):
     # left alone if pytest isn't managed
     no_test = replace(config, tools=replace(config.tools, test=None))
     assert 'xfail_strict = "true"' in render(no_test, text)
+
+
+@pytest.mark.parametrize("lint_first", [False, True])
+def test_purge_split_tables(config: ProjectConfig, lint_first: bool):
+    """
+    Dropping a tool keeps the user's fields if its tables are separated by another one.
+    """
+    marker = "# pyprojkit-managed"
+    tables = [
+        f'[tool.ruff]\ncache-dir = "__cache__/ruff"  {marker}\n',
+        f'[tool.ruff.lint]\nignore = ["E501"]\nselect = ["I"]  {marker}\n',
+    ]
+    first, last = reversed(tables) if lint_first else tables
+    text = f"{_PROJECT}\n{first}\n[tool.custom]\nkeep = true\n\n{last}"
+
+    new = render(replace(config, tools=ToolsConfig()), text)
+    assert _get_table(tomlkit.parse(new), "tool").unwrap() == {
+        "custom": {"keep": True},
+        "ruff": {"lint": {"ignore": ["E501"]}},
+    }
+    assert "[tool.ruff]\n" not in new
+    assert render(replace(config, tools=ToolsConfig()), new) == new
+
+
+@pytest.mark.parametrize("user_first", [False, True])
+def test_purge_split_parents(config: ProjectConfig, user_first: bool):
+    """
+    Emptied parents are also only removed where they don't have the user's fields.
+    """
+    tables = [
+        '[tool.coverage.run]\ndata_file = ".coverage"  # pyprojkit-managed\n',
+        "[tool.coverage.html]\nskip_empty = true\n",
+    ]
+    first, last = reversed(tables) if user_first else tables
+    text = f"{first}\n{_PROJECT}\n{last}"
+
+    new = render(replace(config, tools=ToolsConfig()), text)
+    assert tomlkit.parse(new).unwrap()["tool"] == {
+        "coverage": {"html": {"skip_empty": True}}
+    }
+
+
+@pytest.mark.parametrize("sub_first", [False, True])
+def test_migrate_pytest_ini_split(config: ProjectConfig, sub_first: bool):
+    """
+    Settings to be moved by hand are found in all parts of a split table.
+    """
+    tables = [
+        '[tool.pytest.ini_options]\ntestpaths = "test"\n',
+        "[tool.pytest.ini_options.plugin]\nkeep = true\n",
+    ]
+    first, last = reversed(tables) if sub_first else tables
+    text = f"{_PROJECT}\n{first}\n[tool.custom]\nkeep = true\n\n{last}"
+    with pytest.raises(ConfigError, match="native TOML types: plugin$"):
+        render(config, text)
 
 
 def test_skills_sync(project: Path, config: ProjectConfig):

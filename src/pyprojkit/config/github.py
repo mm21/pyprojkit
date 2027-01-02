@@ -20,6 +20,16 @@ __all__ = [
 
 _REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")
 
+_APT_PACKAGE_RE = re.compile(
+    r"[a-z0-9][a-z0-9+.-]*[a-z0-9+.]"  # a trailing "-" would remove the package
+    r"(:[a-z0-9][a-z0-9-]*)?"  # architecture
+    r"(=[A-Za-z0-9][A-Za-z0-9+.:~-]*|/[a-z0-9][a-z0-9.-]*)?"  # version or release
+)
+"""
+Package as passed to `apt-get install`, allowing only characters which have no special
+meaning in a shell.
+"""
+
 
 @dataclass(kw_only=True)
 class PreflightWorkflowConfig:
@@ -133,6 +143,25 @@ class GitHubConfig:
     new uv release can't cause the sync check to fail.
     """
 
+    apt_packages: Sequence[str] = ()
+    """
+    Debian packages installed by all jobs which check out the project, e.g. native
+    libraries needed by its dependencies or tests. Installed in the order given, without
+    recommended packages, and only on Linux for any `PreflightWorkflowConfig.extra_os`.
+
+    Each may have an architecture, and a version or release, e.g. `"libfoo1:arm64"`,
+    `"foo=1.2-3"` or `"foo/noble-backports"`.
+    """
+
+    setup_steps: Sequence[Mapping[str, Any]] = ()
+    """
+    GitHub Actions steps for any other setup, added as given to all jobs which check out
+    the project, after uv and any `apt_packages` are installed.
+
+    These include the release job, in which they run with its permission to push to the
+    repository and publish to PyPI: pin third-party actions by commit.
+    """
+
     preflight_workflow: PreflightWorkflowConfig | None = None
     release_workflow: ReleaseWorkflowConfig | None = None
     docs_workflow: DocsWorkflowConfig | None = None
@@ -141,4 +170,22 @@ class GitHubConfig:
         if not _REPO_RE.fullmatch(self.repo):
             raise ConfigError(
                 f"Invalid GitHub repository, expected '<owner>/<name>': {self.repo!r}"
+            )
+        # a string is a sequence of its characters, and sets have no consistent order
+        if isinstance(self.apt_packages, str) or not isinstance(
+            self.apt_packages, Sequence
+        ):
+            raise ConfigError(
+                "apt_packages must be a sequence of package names, got: "
+                f"{self.apt_packages!r}"
+            )
+        for package in self.apt_packages:
+            if not isinstance(package, str) or not _APT_PACKAGE_RE.fullmatch(package):
+                raise ConfigError(f"Invalid package in apt_packages: {package!r}")
+        if not isinstance(self.setup_steps, Sequence) or not all(
+            isinstance(step, Mapping) for step in self.setup_steps
+        ):
+            raise ConfigError(
+                "setup_steps must be a sequence of mappings, each of which is a GitHub "
+                f"Actions step, got: {self.setup_steps!r}"
             )
